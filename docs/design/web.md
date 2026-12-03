@@ -1,6 +1,6 @@
 # 前端：界面文案、页面骨架与变更列表
 
-> **TypeScript + Preact + @preact/signals，经 Vite 构建为静态产物**，由后端直接托管。本文件管页面骨架与左栏的变更列表，文件浏览器、提交历史与分支列表在 [`sidebar.md`](sidebar.md)；右侧面板在 [`editors.md`](editors.md) 与 [`views.md`](views.md)，diff 怎么渲染在 [`diff-render.md`](diff-render.md)，配色与层叠隔离在 [`style.md`](style.md)。选型与被排除的做法见 [`../decisions/web.md`](../decisions/web.md) 与 [`../decisions/editors.md`](../decisions/editors.md)，门禁见 [`../gates.md`](../gates.md)。标「有断言」的条目由 `test/unit/web/` 钉住、不进红线。
+> 决策依据见 [前端决策](../decisions/web.md)，验证入口见 [门禁](../gates.md)。
 
 ## 界面文案与术语
 
@@ -12,7 +12,6 @@
 - **后端产物用不了这个判据**：`dist/server/main.js` 刻意保留中文注释以便审计。那一侧的用户可见文案是 `sendError` 与各 `*Error` 的字面量，归 `test/unit/server/`。
 - **句点只跟句子走**：标签式的短片段（`No commits yet` / `Empty` / `Loading…`）末尾不加句点，说明性的完整句子（`Binary file — contents are not compared.`）才加。判据是「它是一个标签还是一句话」，不是长短。
 - **出错提示分两段：引导句（`Could not load this file`）与原因逐字各占一行，不拼成一句**——原因的来处不止一个（后端 `sendError`、浏览器的 `TypeError: Failed to fetch`、500 转发的 `ENOENT: …`），大小写与句点各成一派，接在冒号后总有一种读起来像两句话撞在一起。
-- **网络层失败（`fetch` 本身 reject）不让浏览器原话上屏，在 `getJson` 那一处统一改写成 `Disconnected`**：回环上走到这一路只有一个原因——进程不在了；而浏览器原话三家各一种（Chrome `Failed to fetch`、Safari `Load failed`、Firefox `NetworkError when attempting to fetch resource.`），原样摆出来时同一屏六处各说一遍、哪一处都没说出原因。原因只由错误条讲一次（见「页面骨架」），各处原因槽位只留这个短标签；引导句照旧——每个面板仍要说自己为什么空着。
 - **too-large 提示的主语随视图走**：diff 视图说 `Diff too large to show (file is 3.0 MB).`，文件视图说 `File too large to show (3.0 MB).`——diff 那侧 5MB 卡的是补丁字节、`size` 却是文件体积，两边都说「File too large」时同一个文件会在 Files 档里照常显示、在 diff 里说太大。文案在 `tooLargeNotice` 里只写一次，两个视图共用。
 
 ## 页面骨架
@@ -29,8 +28,7 @@
 - **`Changes` 那枚图标与状态条上分支名前的是同一个 import（Lucide `GitBranch`）**，同一概念由编译器保证是同一个图形。所有 `<svg>` 走共用的 `Icon` 外壳，`size` 与 `aria-hidden` 只写一次。
 - **只画图标的控件，名字只能由 `aria-label` 给**（`title` 再给一份 tooltip）；掉了它读屏里就是无名控件（有断言）。
 - **切 tab 不动右侧面板（`activeEditor`）**：换的是侧栏在列什么，不是用户此刻在读什么。写成「切到 Files 就清空右侧」时页面看着正常，只是每瞄一眼目录树就丢掉正在读的 diff。
-- **错误条在左栏内、列表之上**：它说的是「变更列表取不到」，与列表那句兜底文案相邻才成立；横跨全屏会在 diff 面板顶上切一条无关的横杠。
-  - **进程退出（断线）也走这一条，且只走这一条**：错误条换成一句完整说明 `difftab has stopped. Run difftab again in the terminal to reopen this repository.`，同时只画一条（此时 `loadError` 本身也只会是 `Disconnected`）。**断线态只由 SSE 写**：`error` 即亮——Ctrl+C 之后不必等用户点什么，否则页面看上去一切正常、其实已不再刷新；`open` 即灭并补取一次（切回标签页那条路此时不另补，否则背靠背两整轮刷新）。`getJson` 只改写原因、不碰断线态：回环上进程一退，SSE 与取数一起断，两个写者时它就答不了「这条连接断过没有」，还得另记一位。**不说「刷新 / 重试」**：端口由内核随机分配，旧标签页永远敲不到新实例，刷新只会换来浏览器的错误页——`Changes` 兜底与 `Load more` 在断线时都只写 `Disconnected`。
+- **错误条位于左栏列表上方**，与变更列表的占位相邻。中断提示也走同一条，见 [连接与断线](#连接与断线)。
 - **分支名前的分支图标在 detached 与取不到名字时照画**——它标的是「这一栏说的是 HEAD 在哪」，按情况藏掉只会让状态条左缘忽进忽出。那一行是基线对齐，图标需要单独居中，否则整个坐在文字基线上（有断言）。
 - **分支名（连同图标）是一枚按钮**，点开「分支列表」（见 [`sidebar.md`](sidebar.md)）；detached 时照样可点——列表回答的是「仓库里有哪些 ref」。
 - **与上游的差距排成 `<behind>↓ <ahead>↑`**，逐字照 VS Code status bar 的 `syncLabel`——这一栏是拿去与另一个窗口对照的，左右反过来时每看一眼都要在心里翻一次。**两个 0 仍都画出来**：「已同步」与「无上游」必须是两个样子（有断言）。
@@ -45,6 +43,12 @@
   - **宽度刷新后保留**：记在 `localStorage`，只活到同一实例的刷新（跨不了实例，见「主题开关」）。**拖动中不写、松手写一次**——每个 pointermove 写一次是白费的同步 I/O；键盘与双击复位不经过拖动，改了即写。
   - 拖宽左栏可能让 diff 面板跨过并排阈值而换版式：**不为此做任何事**，`outputFormat` 量的本来就是面板自身的 border box；手动固定过版式就不再跟（见 [`diff-render.md`](diff-render.md) 的「版式：按面板宽度自动切，可手动固定」）。
 - **右侧 `<section>` 里是一到两个编辑器组**（`EditorGroup.tsx`，分屏与两组之间那把把手见 [`editors.md`](editors.md) 的「分屏」）。**`sashDragging` 记的是哪一把（`sidebar` / `pane` / `split`）连同轴向，不只记轴向**：两把竖向把手同轴，按轴向判时拖一把、另一把的握把也跟着常亮。
+
+## 连接与断线
+
+- **断线态由 SSE 维护。** `error` 立即置为断线，保证后端退出后无需等待用户操作。恢复连接时 `open` 清除断线态并补取一次。切回标签页时，若已标记断线，补取仍由新连接的 `open` 负责，避免连续刷新两轮。
+- **网络错误统一显示为 `Disconnected`。** `getJson` 将 `fetch` 抛出的网络错误转为各面板原因槽位使用的同一标签。
+- **左栏错误条优先显示唯一一条恢复指引。** 断线时替换原有的 `loadError`，文案为 `difftab has stopped. Run difftab again in the terminal to reopen this repository.`。新实例由系统分配端口，请从终端打开新标签页。变更列表占位与历史的 `Load more` 在断线时只显示 `Disconnected`。
 
 ## Quick Open 与全局快捷键
 
@@ -135,7 +139,7 @@
 
 **符号是「一段 diff hunk」：三条圆角色条，上下文（灰）、删除（红）、新增（绿），没有外框，没有字标。** 24 网格（与 Lucide 同一坐标系），包围盒横竖都以 12 为中心；由填充不由描边——16px 下 2 单位描边的线稿糊成一团。为什么换成这版、颜色为什么固定、字标为什么退役，见 [`../decisions/web.md`](../decisions/web.md)。
 
-- **几何只有一份，在 `brand/geometry.mjs`**（纯 JS + 一份 `.d.mts`）：`components/Logo.tsx` 与 `scripts/logo.mjs` 都从它取。写成 `.mjs` 是因为脚本零依赖、import 不了 TS；反过来让组件 import 脚本会把拉起 Chrome 的模块打进前端产物。改符号只改这一份再 `node scripts/logo.mjs`，它回写哪几处见 [`build.md`](build.md) 的「官网」。
+- **几何只有一份，在 `brand/geometry.mjs`**（纯 JS + 一份 `.d.mts`）：`components/Logo.tsx` 与 `scripts/logo.mjs` 都从它取。写成 `.mjs` 是因为脚本零依赖、import 不了 TS；反过来让组件 import 脚本会把拉起 Chrome 的模块打进前端产物。更新图形或品牌色后运行 `node scripts/logo.mjs`，同步 SVG、两份 `index.html` 的 favicon 与官网页眉。Chrome 可用时同时更新 PNG favicon 和社交预览图，生成的社交预览图需在 GitHub Settings 重新上传。
 - **红绿是固定的品牌色，明暗两档不切，常量与几何同住 `geometry.mjs`，不进 `app.css`**：favicon、社交预览、README 头图三处于是逐字节相同。不用 `--color-git-added` / `--color-git-deleted`（给文字调的，铺成色块不好看），也不另立 token（CSS 里没有引用处，会被 Tailwind 裁掉）。**只有上下文那条跟主题走**：组件里 `fill: currentColor` 跟顶栏文字色；独立 SVG 内嵌一条媒体查询，取值由脚本从 `app.css` 的 `light-dark()` 里读，不另抄一份。
 - **顶栏那枚由 `createLucideIcon` 造出来**，与其它图标同一类型、走同一个 `Icon` 外壳。**每条 rect 自带 `stroke: 'none'`**——Lucide 把描边写在 `<svg>` 上，rect 继承后会被描一圈边，症状只是「色条偏胖发暗」。
 - **没有字标**：README 头图是 `assets/mark.svg` 与「difftab」同住一个 `<h1>`（只能用 `align`，GitHub 的 sanitizer 不放行 `style`）。社交预览里的文字是 Chrome 截成 PNG 后定型的，符号与名字的间距按符号的**可见包围盒**量、不按 24 网格，否则右侧留白叠进间距。

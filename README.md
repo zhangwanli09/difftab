@@ -149,7 +149,7 @@ and the reasoning, is in
 ```bash
 pnpm install --frozen-lockfile
 pnpm build                       # frontend (Vite) + backend (tsdown)
-node bin/difftab.js              # run it against any repository
+node bin/difftab.js              # inspect this checkout
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the dev-server setup, the gates, and the things
