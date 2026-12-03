@@ -109,7 +109,7 @@ difftab 刻意只是个查看器。长期不做：任何仓库写操作、代码
 ```bash
 pnpm install --frozen-lockfile
 pnpm build                       # 前端 Vite + 后端 tsdown
-node bin/difftab.js              # 在任意 git 仓库目录下跑起来
+node bin/difftab.js              # 查看当前仓库
 ```
 
 其余在 [CONTRIBUTING.md](CONTRIBUTING.md)：dev server 怎么起、门禁清单，以及那几条「坏了不报错」的地方；需求与设计的唯一事实来源是 [`docs/`](docs/README.md)。

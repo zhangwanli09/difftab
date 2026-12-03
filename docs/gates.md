@@ -31,7 +31,7 @@
 
 | 门禁 | 挡住什么 | 在哪跑 |
 |---|---|---|
-| `pnpm lint`（`biome ci`） | 架构边界的 import 方向反了（`src/web` 反向 import `src/server`、`git`/`watch` 反向 import `http`/`cli`）——**只看 import 说明符，换个拿到 `child_process` 的方式就绕过去了** | build |
+| Biome（本地 `pnpm lint`，CI `pnpm exec biome ci`） | 架构边界的 import 方向反了（`src/web` 反向 import `src/server`、`git`/`watch` 反向 import `http`/`cli`）——**只看 import 说明符，换个拿到 `child_process` 的方式就绕过去了** | build |
 | `pnpm typecheck` | 用到 Node 24+ 才有的内置 API 或超出 ES2023 的语法，而下限档要到 CI 跑完才发现 | build |
 | `pnpm test`（Vitest） | 解析器、三道校验、DOM 渲染路径的常规回归。`test-layout.test.ts` 另外钉住「用例目录放错就静默不跑」；`screenshots.test.ts` 钉住「重拍 README 截图后忘了压缩，README 与官网照常显示、只是每个访客多下几百 KB」；`ci-node-version.test.ts` 钉住「LTS 交替时只换了 build 作业的 Node，publish 在另一档上重新构建、inotify-quota 判到 C 档后 SKIP 变绿」 | build |
 | `pnpm test:smoke`（`node --test`，跑 `dist/`） | 产物层面的行为回归。**先 `pnpm build`**——它跑 `dist/`，产物比源码旧一轮时红的样子像「三道校验全坏了」 | matrix（三平台 × Node 22.0.x/24/26） |
@@ -44,7 +44,8 @@
 | `pnpm check:pack` | 发布产物混进了 `src/` / 配置 / 测试，或 `dependencies` 不再为空。**只查发布文件清单是查不出加依赖的**，所以它同时查 manifest 的三个依赖字段 | build |
 | `pnpm check:bin` | `bin/difftab.js` 丢了可执行位（HEAD 与 index 两侧都查），或被构建管线碰过 | build |
 | `pnpm check:global` | `npm i -g` 之后用 PATH 上那个名字跑不通，或全局目录下冒出了传递依赖。**要求全局尚未装着 difftab，否则脚本直接拒跑** | 专用作业（三平台） |
-| `pnpm install --frozen-lockfile`（`strictDepBuilds: true`）+ 钩子文件存在 | 依赖的构建脚本没进 `allowBuilds`、被静默跳过（lefthook 漏列时 git hooks 没装，提交前检查全线失效），或 `strictDepBuilds` 被改成 `false`、漏列从此不再让安装失败 | build |
+| `pnpm install --frozen-lockfile`（`LEFTHOOK=1`）+ 钩子文件存在 | 依赖脚本漏进 `allowBuilds` 时安装失败，钩子文件检查确认 lefthook 的脚本实际写入 `pre-commit` 与 `pre-push` | build |
+| pnpm 配置位置与 `strictDepBuilds` | `package.json` 或 `.npmrc` 里的 pnpm 设置被静默忽略，或关闭 `strictDepBuilds` 后安装漏检未放行的脚本。CI 要求显式设置 `strictDepBuilds: true` | build |
 | `pnpm check:inotify` | Linux 上压低 `fs.inotify.max_user_watches` 至 ENOSPC 后没能降级。**不进冒烟套件**，非 Linux 直接 SKIP | 专用作业（ubuntu，需免密 sudo） |
 | old-node-guard | 低于下限的 Node 上拿到的是 `SyntaxError` 而不是友好提示。**单列一档**，因为 build 与 matrix 都跑在 ≥22 上，解析期失败那条路径在那里永远测不到。**只跑 ubuntu + windows**：那句提示丢不丢只在 Windows 上看得见，macOS 与 ubuntu 同属 POSIX 的同一种行为 | 专用作业（Node 20 × 两平台） |
 | 只读性门禁确实进了调用参数 | `readonly.test.js` / `readonly-git-dir.test.js` 被改名、搬走、误删，或那条 glob 在某个平台上没展开到它们——两种都让「只读承诺的唯一自动化保护」变成一个什么都没跑的绿勾（`node --test` 一个文件都没匹配上时是 0 用例、exit 0）。判据与为什么不数用例数，见 `design/build.md` 的「CI 分层」 | matrix |
@@ -82,7 +83,7 @@
 | merge 停在冲突 / rebase 停在冲突 | 操作标注判据表的**优先级**——把 rebase 排在 merge 之后 |
 | linked worktree / submodule（含**父仓库**那一侧） | 状态文件拼 `<root>/.git` 而不按 `rev-parse --git-dir` 找；父仓库那一侧另挡目录树把 gitlink 当成文件画（mode `160000` 在普通 `ls-files` 输出里与一个文件一模一样） |
 | bare 仓库 | 是一句话拒绝还是抛 Node 异常栈 |
-| **带 `.gitignore` 的仓库**（被忽略的整目录 + 被忽略的单文件 + 未跟踪文件 + 符号链接） | 目录树那两条 `ls-files` 漏掉 `--directory`（被忽略的整目录会展开成逐个文件）、漏掉 `--ignored`（灰显那一档整个不出现），以及只读读文件那条路写成 `stat` 而不是 `lstat` |
+| **带 `.gitignore` 的仓库**（被忽略的整目录 + 被忽略的单文件 + 未跟踪文件 + 符号链接） | 目录树的两条 `ls-files --others` 漏掉 `--directory`（被忽略的整目录会展开成逐个文件）、漏掉 `--ignored`（灰显那一档整个不出现），以及只读读文件那条路写成 `stat` 而不是 `lstat` |
 | SHA-256 空仓库 | 空树哈希那个常量的实测来源 |
 
 **一条总原则：门禁不得晚于它所保护的代码，方案前提不得晚于依赖该前提的实现。** 把校验排在后面，等于在前面为绕过它留出最短路径。

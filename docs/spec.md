@@ -14,11 +14,11 @@
 
 核心用户：使用 AI coding agent 后需要快速查看当前代码变更的开发者，跨平台（macOS / Windows / Linux）使用。
 
-分发方式：npm 包，`npm i -g difftab` 全局安装（推荐）或 `npx difftab` 直接试用（pnpm 用户为 `pnpm add -g difftab` / `pnpm dlx difftab`）。目标用户使用 AI coding agent，机器上必然已有 Node 环境，无需额外提供免运行时的分发形态。正式支持三端，CI 版本矩阵为 **Node 22 / 24 / 26 × 三平台**，`engines.node` 声明为 `>=22.0.0`。
+分发形态为 npm 包。全局安装用 `npm i -g difftab`（推荐），可用 `npx difftab` 直接试用。pnpm 用户可用 `pnpm add -g difftab` 或 `pnpm dlx difftab`。运行时下限取 [`package.json` 的 `engines.node`](../package.json)，三平台测试矩阵以 [CI 配置](../.github/workflows/ci.yml) 为准。
 
-**官网**是部署在 Vercel 上的一张英文单页（`difftab.vercel.app`），只做介绍与安装引导：内容以 README 为准、只收其子集，不发任何第三方请求（字体、统计一概不接；截图随页面同源提供，只有给爬虫的社交预览图写 GitHub raw 绝对地址），与产品「不往外发东西」的口径一致。
+**官网**（`difftab.vercel.app`）是英文介绍与安装引导，内容取 README 的子集。访客打开页面时资源均由同源提供，部署与资源约束见 [官网设计](design/build.md#官网site)。
 
-**本仓库自身用 pnpm 开发，这与用户侧的安装方式无关**——包照常发到 npm registry，且 `dependencies` 为空、零传递依赖，用户用哪个包管理器安装都一样。
+发布包安装时零传递依赖，约束见 [发布产物约定](gates.md#发布产物约定)。
 
 ## 功能范围
 

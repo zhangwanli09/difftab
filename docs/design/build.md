@@ -122,7 +122,7 @@ Vite dev server 在 `localhost:5173`，后端在 `127.0.0.1:<随机端口>`，�
 - `configure` 中把 `Origin` 头重写为后端自身 origin
 - `configure` 中从 `os.tmpdir()` 的单实例注册表读出 port 与 token，注入 `Cookie` 头
 
-**因此后端重启后 dev server 也要跟着重启**——端口与 token 都变了。
+**两个进程都从 difftab 仓库根启动**，Vite 按自己的工作目录查注册表。**后端重启后重启 Vite**，重新读取端口与 token。
 
 ## CI 分层
 

@@ -13,7 +13,7 @@ things that are easy to get wrong here and hard to catch in review.
 
 - **Read the Non-goals in [`docs/spec.md`](docs/spec.md) first if you are adding a feature.**
   Some things are permanently out of scope, not merely unbuilt — see below.
-- **Check the routing table in [`AGENTS.md`](AGENTS.md) §4** for which file under
+- **Check the routing table in [`AGENTS.md` §4](AGENTS.md#4-改动前必读)** for which file under
   [`docs/design/`](docs/design/) covers the area you are touching, and read that one.
   Most of it exists because something silently broke once.
 - Open an issue first for anything beyond a bug fix. It saves you writing code against a
@@ -42,15 +42,15 @@ pnpm install --frozen-lockfile   # pnpm version is pinned by packageManager
 pnpm build
 ```
 
-Run it against any git repository:
+From the git repository you want to inspect, run the built CLI:
 
 ```bash
-node bin/difftab.js   # --no-open just prints the URL
+node /path/to/difftab/bin/difftab.js   # --no-open just prints the URL
 ```
 
-For frontend work, the Vite dev server proxies to the backend and reads the port and
-token from the instance registry, so the backend has to be running first — and has to be
-restarted alongside it:
+For frontend work, start both processes from the difftab checkout root. Vite reads
+the running backend's port and token at startup, so start the backend first and
+restart Vite whenever the backend restarts.
 
 ```bash
 node bin/difftab.js --no-open   # terminal A
@@ -71,7 +71,7 @@ more often than you would expect.
 
 | | |
 |---|---|
-| `pnpm lint` | Biome. Also enforces the architecture boundaries (see below) |
+| `pnpm lint` | Biome check. CI uses `pnpm exec biome ci` |
 | `pnpm typecheck` | `tsc --noEmit`, one config per side |
 | `pnpm test` | Vitest, against the TS sources |
 | `pnpm test:smoke` | `node --test`, against `dist/` — **run `pnpm build` first** |
@@ -81,8 +81,7 @@ more often than you would expect.
 | `pnpm check:pack` | published tarball contents |
 | `pnpm check:bin` | `bin/difftab.js` is committed as `100755` and untouched by the build |
 
-`pnpm test:smoke` runs against build output, so a stale `dist/` fails in ways that look
-like three separate gates broke at once. Build first.
+See [the gate reference](docs/gates.md#门禁--它挡住哪条静默故障) for coverage and CI jobs.
 
 ## Things that fail silently
 
