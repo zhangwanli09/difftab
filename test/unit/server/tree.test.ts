@@ -5,7 +5,7 @@
 // `lstat`（一个指向仓库外的链接就能把外部文件的内容当正文吐出来）。
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -55,12 +55,48 @@ describe('readTree', () => {
     });
   });
 
+  test('根层、嵌套的空目录和被忽略的空目录都能展开', async () => {
+    for (const [parent, name, ignored] of [
+      ['', 'empty', false],
+      ['src', 'empty-only', false],
+      ['src', 'ig', true],
+      ['src/empty-only', 'leaf', false],
+      ['untracked', 'mixed', false],
+      ['untracked/mixed', 'ig', true],
+      ['untracked/mixed', 'visible', false],
+    ] as const) {
+      const path = parent ? `${parent}/${name}` : name;
+      expect(byName(await readTree(root, parent)).get(name)).toEqual({
+        name,
+        path,
+        kind: 'directory',
+        ignored,
+      });
+    }
+    for (const path of ['empty', 'src/ig', 'src/empty-only/leaf']) {
+      expect(await readTree(root, path)).toEqual({ path, entries: [] });
+    }
+  });
+
   test('被忽略的整目录折叠成一条——这是 `--directory` 唯一能被证伪的形态', async () => {
     const entries = byName(await readTree(root, ''));
     const vendor = entries.get('vendor');
     expect(vendor).toEqual({ name: 'vendor', path: 'vendor', kind: 'directory', ignored: true });
     // 折叠的证据在下一层：整个 vendor/ 只被提到过一次，展开它才知道里面有什么
     expect([...entries.keys()]).not.toContain('a.js');
+  });
+
+  test('按文件通配规则折叠整棵产物树，展开后仍能看见旁边的空目录', async () => {
+    expect(byName(await readTree(root, '')).get('glob-build')?.ignored).toBe(true);
+    const children = byName(await readTree(root, 'glob-build'));
+    expect(children.get('objects')?.kind).toBe('directory');
+    expect(children.get('empty')).toEqual({
+      name: 'empty',
+      path: 'glob-build/empty',
+      kind: 'directory',
+      ignored: false,
+    });
+    expect(byName(await readTree(root, 'glob-build/objects')).get('main.o')?.ignored).toBe(true);
   });
 
   test('展开被折叠的那个目录：git 答不出内层，靠读一层磁盘兜底，且整棵子树继承 ignored', async () => {
@@ -99,7 +135,7 @@ describe('readTree', () => {
 
   test('一层只回直接子项——更深处的路径只贡献它的第一段', async () => {
     const entries = byName(await readTree(root, 'src'));
-    expect([...entries.keys()].sort()).toEqual(['app.log', 'app.ts', 'new.ts']);
+    expect([...entries.keys()].sort()).toEqual(['app.log', 'app.ts', 'empty-only', 'ig', 'new.ts']);
     expect(entries.get('app.ts')?.path).toBe('src/app.ts');
   });
 
@@ -132,14 +168,12 @@ describe('readTree', () => {
     expect(entries.get('v.ts')?.ignored).toBe(false);
   });
 
-  test('被忽略的一片嵌在未跟踪目录里时照样灰显——退到第一段只能当兜底', async () => {
-    // `untracked/` 整个未跟踪、`untracked/ig/` 被忽略。把 pathspec 无条件退到第一段的话，
-    // `--ignored` 那条一条都不回，这一片于是继承成「不灰显」，页面上只是它不再灰了
+  test('未跟踪目录折叠后，补齐的直接子项按 Git 规则灰显', async () => {
     const inside = byName(await readTree(root, 'untracked/ig'));
     expect(inside.get('hidden.ts')?.ignored).toBe(true);
-    // 上一层答不出这件事是 git 的数据模型使然、与本条无关：`untracked/` 整个被折叠成一条，
-    // 那一层因此走读磁盘的兜底，每个子项都继承「不灰显」
-    expect(byName(await readTree(root, 'untracked')).get('ig')?.ignored).toBe(false);
+    const entries = byName(await readTree(root, 'untracked'));
+    expect(entries.get('ig')?.ignored).toBe(true);
+    expect(entries.get('keep.ts')?.ignored).toBe(false);
   });
 
   test('把未跟踪目录里的一个文件当目录展开是 400，不是兜底出来的 ENOTDIR', async () => {
@@ -198,13 +232,23 @@ describe('readTree', () => {
     await expect(readTree(root, 'linkdir')).rejects.toBeInstanceOf(WorktreeError);
   });
 
-  test('根那一层的兜底真的走得到（空仓库不会把 `.git` 画出来）', async () => {
-    // `resolveInRepo` 刻意把「解析到根自己」判为非法，兜底若照用它，根那一层永远走不到，
-    // 连带它那条 `.git` 过滤成了死代码
+  test.skipIf(WINDOWS)('从磁盘补齐空目录时不展开仓库内的符号链接', async () => {
+    const link = join(root, 'link-to-src');
+    symlinkSync('src', link);
+    try {
+      await expect(readTree(root, 'link-to-src')).rejects.toBeInstanceOf(WorktreeError);
+      expect((await readTree(root, 'link-to-src/empty-only')).entries).toEqual([]);
+    } finally {
+      rmSync(link);
+    }
+  });
+
+  test('空仓库的根层可以直接请求，且不显示 `.git`', async () => {
     const bare = mkdtempSync(join(tmpdir(), 'difftab-bare-'));
     execFileSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd: bare });
     try {
       expect((await readTree(bare, '')).entries).toEqual([]);
+      expect((await readTree(bare, '.git')).entries).toEqual([]);
     } finally {
       rmSync(bare, { recursive: true, force: true });
     }

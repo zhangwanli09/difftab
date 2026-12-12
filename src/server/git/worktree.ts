@@ -116,6 +116,8 @@ export interface RepoPath {
   abs: string;
   /** 以 `/` 分隔、无尾斜杠、无 `.` 段；根是空串。调用方拿它做 pathspec 与前缀匹配。 */
   path: string;
+  /** 跟随链接解析后指向仓库内的另一条路径。 */
+  alias?: true;
 }
 
 /**
@@ -166,6 +168,7 @@ export async function resolveInRepo(
       throw new WorktreeError('not-found', 'no longer exists');
     }
     if (!contains(realRoot, real)) throw new WorktreeError('invalid-path', 'invalid path');
+    if (real !== resolve(realRoot, normalized)) return { abs, path: normalized, alias: true };
   } else {
     // 最后一段留着不动，只展开它的父链——`realpath` 对不存在的路径会抛，而「文件刚被删掉」
     // 是这条路上的常态，父目录却几乎总在

@@ -5,7 +5,7 @@
 ## 基准与数据源
 
 - diff 基准是 **`git diff HEAD`**，不是 `git diff`——agent 可能自行 `git add`，`git diff` 会漏掉已暂存的改动，而「相对上次提交改了什么」才是本工具要回答的问题。
-- 文件列表以 **`git status --porcelain=v2 --branch -uall -z`** 为唯一数据源，一次调用拿到双状态位、重命名与 ahead/behind。`-uall` 不能省（否则未跟踪目录折叠成一行 `dir/`）；`-z` 不能省（否则非 ASCII、空格、引号的路径被 C 风格转义）。**所有取路径的列表类调用一律 `-z`**，按 NUL 切分。
+- 变更列表以 **`git status --porcelain=v2 --branch -uall -z`** 为唯一数据源，一次调用拿到双状态位、重命名与 ahead/behind。`-uall` 不能省（否则未跟踪目录折叠成一行 `dir/`）；`-z` 不能省（否则非 ASCII、空格、引号的路径被 C 风格转义）。**所有取路径的列表类调用一律 `-z`**，按 NUL 切分。
 
 ## 封装层统一注入的六件事
 
@@ -13,7 +13,7 @@
 
 - **`-c core.quotePath=false`**：`-z` 管不到补丁正文，`diff --git` / `---` / `+++` / `rename from|to` 头部仍会转义，而 diff2html 的解析器正从这些行取文件名，转义后拿到的是 `\351\234\200`（界面眼下不画补丁里的文件名，但解析结果里的名字从此是错的）。
 - **`GIT_OPTIONAL_LOCKS=0`**：`git status` 默认把 stat 缓存写回 `.git/index`，**不改变输出**，只读 `.git` 下也只是静默跳过。看得见它的只有 `.git` 逐字节比对与「读一次 `/api/state` 不引出刷新事件」（写 `.git` → 推 `change` → 再读一次，是个自激循环）。
-- **`GIT_LITERAL_PATHSPECS=1`**：pathspec 默认是 wildmatch，而路径来自 URL query——`path=*` 会回一份整仓 diff，名字里带 `*` 的真实文件也会匹配到邻居，页面在 A 的标题下显示 B 的补丁。本项目的路径全部来自 git 自己的输出，不需要通配语义。
+- **`GIT_LITERAL_PATHSPECS=1`**：pathspec 默认是 wildmatch，而路径来自 URL query——`path=*` 会回一份整仓 diff，名字里带 `*` 的真实文件也会匹配到邻居，页面在 A 的标题下显示 B 的补丁。`check-ignore` 使用下文的 `./` 前缀输入，单独将该环境变量设为 `0`，因为这个子命令拒绝 `literal` magic。
 - **`GIT_NO_LAZY_FETCH=1`**：partial clone 里碰到一个不在本地的 blob，git 默认从 promisor remote 取回并写进 `.git/objects`，而提交历史读的恰恰是从没检出过的旧 blob。关掉后缺对象是一次非零退出，**分类只在 `run.ts` 做一次**（`GitError` 的 `missing-object`，HTTP 层统一译成 `unsupported`）——交给各调用点 catch 时，漏 catch 的那条路会把它说成「路径不存在」或一条 500。
   - **这个变量 git 2.44 才有**：「git < 2.44 ∧ partial clone」时提交历史整个拒绝。判 partial clone 读共享 git 目录下的 `config`，**两种记号都认**：`extensions.partialClone` 与 `remote.<名>.promisor`（git 布尔值的各种写法都算开）——漏认一种就是在老 git 上往对象库里写。共享 git 目录取自 `--git-common-dir`，它返回的相对路径是**相对 cwd** 的。工作区 diff 不受影响：它只碰已检出的那份。
 - **每一条 `git diff` 紧跟子命令带 `--no-ext-diff --no-textconv`**，由 `runGitRaw` 按子命令注入、调用点不写。`diff=<驱动>` + `textconv` 会让补丁形态起外部程序，配了 `cachetextconv` 时还写 `refs/notes/textconv/*`；`diff.external` 同理。numstat 那几条也带：二进制与行数判定得与补丁看的是同一份内容。**代价**：配了 textconv 的文件按原始字节比。
@@ -149,47 +149,43 @@ git ls-files -z --others --exclude-standard
 
 文件浏览器的树**按目录懒加载**，一次只回**一层**的直接子项——全量树的 JSON 光 `node_modules` 就能比整仓 diff 还大。
 
-一层要**三条**调用（并发发出）：
+每层并发执行三条列表调用：
 
 ```
-git ls-files -z --stage --cached                                              [-- <本层>]
+git ls-files -z --stage --cached                                                       [-- <本层>]
 git ls-files -z --others           --exclude-standard --directory --no-empty-directory [-- <本层>]
 git ls-files -z --others --ignored --exclude-standard --directory --no-empty-directory [-- <本层>]
-                                            ↑ 后两条非零退出时，pathspec 退到 <本层的第一段> 重问一次
 ```
 
 三条各答一件事：已跟踪的、未跟踪未忽略的、被忽略的（打上 `ignored`）。
 
 - **已跟踪那条带 `--stage` 拿 mode：`160000` 即 gitlink（submodule）**。否则它与一个文件长得一模一样，点下去以「不是普通文件」告终。**`--stage` 与 `--others` 不能合成一条**：合起来 git 会丢掉未跟踪那部分。
-- **`--directory` 与 `--no-empty-directory` 必须同时带**：否则 `node_modules` 底下几万条路径全数返回，**git 照常 exit 0**，症状只是慢得离谱。
+- **两条 `--others` 同时使用 `--directory` 和 `--no-empty-directory`。** 只有 `--directory` 时，`--ignored` 会逐条输出被 `*.o` 一类文件通配规则忽略的后代，可能撞到 stdout 上限。空目录由磁盘补齐。
 - **`--ignored` 必须与 `--exclude-standard` 同用**（否则 fatal，会响，记在这里免得被「顺手精简」）。
 - `--` 后那段受 `GIT_LITERAL_PATHSPECS=1` 约束，字面量 pathspec 仍保留前导目录匹配。根那一层不带 `--`。
 - **两条 `--others` 非零退出时，pathspec 退到本层第一段重问一次**：被忽略的那一片里深度 ≥ 3 的层，`--ignored` 那条会直接 fatal（`directory entry not superset of prefix`，判据是层数、不是特殊字符，实测与源码分析见 [`../decisions/git.md`](../decisions/git.md)）。第一段不含 `/`，于是恒安全。
-- **但第一段只能当兜底，不能当默认**——无条件放宽会静默改掉两件事：被忽略的一片嵌在未跟踪目录里时，`--ignored` 那条一条都不回（那一层不再灰显）；`?path=<未跟踪目录里的一个文件>` 从 400 变 500（文件被折叠进父目录，没人认出这是坏请求）。所以只在 git 已经答不出的那一刻退让；判据是**非零退出**而不是 fatal 消息的字面量；重问再失败就抛原来那个错误。
+- 保留完整路径作为默认 scope。放宽后，未跟踪文件可能折叠进父目录，目录树就识别不出把文件当目录的坏请求。只在非零退出时重试，重问再失败就抛原来的错误。
 
 **收敛成直接子项的判据是「相对本层的第一段」**：后面还有 `/` 的、或 `--directory` 折叠出的以 `/` 结尾的，都是目录。去重后目录在前、各按名字排序（照 VS Code）。
 
-### git 答不出这一层时的兜底
+### 从磁盘补齐本层
 
-**判据是两条正面证据，不是「一条子项都没有」**：
+`readdir` 只读当前目录。已有 Git 条目优先，包括仍在 index 里的已删除文件。默认只补齐缺失的直接子目录。有以下证据时，同时补齐缺失的文件：
 
-- **`--directory` 把这一片折叠了**：往里 scope 拿到的仍是那条折叠记录，git 答不出里面有什么。
+- **`--directory` 折叠了本层或祖先**，列表可能缺少文件。
 - **这是一个 submodule**：父仓库只有一条 gitlink 记录，看不进去。
 
-命中时这一层改为 `readdir` 读一层磁盘。**写成「空就兜底」是个 catch-all**：`?path=<一个文件>` 与不存在的路径也会落进来，`ENOTDIR` / `ENOENT` 被咽掉，页面上是一个空目录——而它们本该是 400 / 404。
-
-- **「把一个文件当目录展开」是一条独立判定**：git 提到本层自己这条路径、而它不是 gitlink，就是坏请求。
-- **折叠是折在最高那一层**：问 `dist/server` 回来的是 `dist/`。判据必须是「这条折叠记录是本层自己**或祖先**」——写成「正好等于本层」时，这一层两手空空返回，页面上是一个展开后写着 Empty 的目录。
-- 走到兜底说明 git 刚断言过整个子树同属一档，于是每个子项的 `ignored` **直接继承**，不在这里重新解释 `.gitignore`。
-- `withFileTypes` 的 dirent 不跟随符号链接，指向仓库外的链接只会是一个文件条目。
-- **`.git` 要自己滤掉**（按名字、不限层级）：git 输出里从不出现它，而兜底会在刚 `git init` 的空仓库根上生效。
-- **仓库根那一层要单独放行**（`allowRoot`）：边界校验刻意把「解析到根自己」判为非法，不放行时根那一层的兜底永远走不到，上一条成了死代码。
+- `ls-files` 指出目标路径为文件，或 `readdir` 遇到 `ENOTDIR` 时，按非法目录请求报错。仓库边界检查及 `readdir` 处理不存在或刚被移除的路径。
+- 缺失条目用固定命令 **`git check-ignore --no-index -z --stdin`** 批量判定灰显。只传当前层缺失的路径，目录保留尾 `/`，每条以 `./` 开头以避开路径开头的 magic，按 NUL 分隔并匹配 Git 原样返回的路径。退出码 1 表示无匹配。`--no-index` 让子命令跳过 index，并允许在 gitlink 下检查路径。gitlink 本层的补项直接按可见处理。
+- `withFileTypes` 的 dirent 不跟随符号链接。请求路径经仓库内链接解析到另一处时只用原有的 Git 列表，避免把链接下的路径传给 `check-ignore`，触发 Git 的符号链接边界检查。
+- **`.git` 要自己滤掉**（按名字、不限层级），直接请求该目录也返回空条目。子模块里的 `.git` 也可能是文件。
+- 仓库根用 `allowRoot` 放行，空路径即可请求第一层。
 
 ### 已知的成本
 
-三条调用**都以「这一层底下的全部路径」为量级**：根那一层每次都枚举全仓，而 `Files` 打开着时每个 `change` 都会重发。目标场景（几千文件）下是几百 KB 的 stdout，与 status 同一量级；上限由封装层 64MB 的 stdout 兜底——真到那一步是 500，不是悄悄给一份不全的树。要支持十万文件级仓库时先改这里。
+`ls-files` 仍可能遍历本层下的路径，已跟踪列表尤以 index 规模为量级。`readdir` 和 `check-ignore` 只处理本层的直接子项。`Files` 打开着时会随 `change` 重取，stdout 仍受封装层 64 MiB 上限约束。
 
-两个**已知偏差**，是 git 的数据模型使然，不当 bug 修：**空目录不出现**（兜底那条路读磁盘，是例外）；**工作区已删但仍在 index 里的文件仍会列出**，点开得到「文件已不在」。
+**工作区已删但仍在 index 里的文件仍会列出**，点开得到「文件已不在」。
 
 ## 只读读取单个文件
 
@@ -203,7 +199,7 @@ git ls-files -z --others --ignored --exclude-standard --directory --no-empty-dir
 
 ### 仓库边界是两道，缺一道就是一个路径穿越
 
-路径来自 URL query。凡是**真的要落到磁盘上**的路径（未跟踪文件的补丁、只读读文件、目录树兜底），两道都要过：
+路径来自 URL query。凡是**真的要落到磁盘上**的路径（未跟踪文件的补丁、只读读文件、目录树），两道都要过：
 
 1. **字面量那道**：拒绝绝对路径、含 `\0` 的路径，以及 `relative(root, abs)` 走出去的。
 2. **`realpath` 那道**：中间段全部展开成真实路径，再比一次。

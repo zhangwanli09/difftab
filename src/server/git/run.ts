@@ -104,6 +104,8 @@ const MISSING_OBJECT = /promisor remote|lazy fetching disabled/;
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024;
 
 export interface RunOptions {
+  /** 给接受标准输入的命令发送一批数据，写完即关闭管道。 */
+  input?: string;
   /**
    * 这一次调用的 stdout 上限，超过即以 `overflow` 失败（仍受上面的兜底约束）。**超限是
    * 调用方要的答案，不是意外**：取补丁那一路正是靠它把「补丁太大」与「补丁正常」分开，
@@ -165,10 +167,13 @@ export function runGitRaw(
   const limit = Math.min(options.maxStdoutBytes ?? MAX_STDOUT_BYTES, MAX_STDOUT_BYTES);
   return new Promise((resolvePromise, rejectPromise) => {
     const argv = argvOf(args);
+    const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_ENV };
+    // `check-ignore` 拒绝 literal magic。调用方用 `./` 前缀逐条传入磁盘路径。
+    if (args[0] === 'check-ignore') env.GIT_LITERAL_PATHSPECS = '0';
     const child = spawn('git', argv, {
       cwd,
-      env: { ...process.env, ...GIT_ENV },
-      stdio: ['ignore', 'pipe', 'pipe'],
+      env,
+      stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       // shell: false（默认）——参数原样传递，路径里的空格与引号不经第二次解析
     });
 
@@ -177,7 +182,7 @@ export function runGitRaw(
     let outBytes = 0;
     let overflowed = false;
 
-    child.stdout.on('data', (chunk: Buffer) => {
+    child.stdout?.on('data', (chunk: Buffer) => {
       outBytes += chunk.length;
       if (outBytes > limit) {
         overflowed = true;
@@ -186,7 +191,7 @@ export function runGitRaw(
       }
       out.push(chunk);
     });
-    child.stderr.on('data', (chunk: Buffer) => {
+    child.stderr?.on('data', (chunk: Buffer) => {
       err.push(chunk);
     });
 
@@ -206,8 +211,8 @@ export function runGitRaw(
       }
       rejectPromise(new GitError('overflow', argv, stderr, code));
     };
-    for (const stream of [child.stdout, child.stderr]) {
-      stream.on('error', () => {
+    for (const stream of [child.stdin, child.stdout, child.stderr]) {
+      stream?.on('error', () => {
         if (overflowed) settleOverflow();
       });
     }
@@ -241,6 +246,7 @@ export function runGitRaw(
       }
       resolvePromise({ stdout: Buffer.concat(out), stderr, code });
     });
+    child.stdin?.end(options.input);
   });
 }
 

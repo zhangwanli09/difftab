@@ -555,14 +555,15 @@ export function makeFixtures(destDir, only) {
   /**
    * 9. 带 `.gitignore` 的仓库——目录树那两条 `ls-files` 唯一能被证伪的形态。
    *
-   * 三样东西各挡一条：**被忽略的整目录**（`vendor/` 装两个文件）挡的是漏掉 `--directory`
+   * **被忽略的整目录**（`vendor/`）挡的是漏掉 `--directory`
    * ——漏了它那个目录会展开成逐个文件，而 git 照常 exit 0；**被忽略的单文件**（`.env`）挡的
    * 是漏掉 `--ignored`，漏了它那一档整个不出现；**目录里既有可见文件又有被忽略的文件**
-   * （`src/` 底下 `app.ts` 与 `app.log`）挡的是去重时把可见的那条也标成灰的。
+   * （`src/` 底下 `app.ts` 与 `app.log`）挡的是去重时把可见的那条也标成灰的。空目录覆盖
+   * `--no-empty-directory` 过滤掉的条目，以及目录折叠时从磁盘补齐的条目。
    */
   if (wanted('ignoredTree')) {
     const cwd = init('ignored-tree');
-    write(cwd, '.gitignore', 'vendor/\n.env\n*.log\nig/\n');
+    write(cwd, '.gitignore', 'vendor/\n.env\n*.log\nig/\n*.o\n');
     write(cwd, 'src/app.ts', 'export const app = 1;\n');
     write(cwd, 'README.md', '# ignored-tree\n');
     commit(cwd, 'initial');
@@ -583,10 +584,22 @@ export function makeFixtures(destDir, only) {
     // **不灰显那一侧的第三层**：上面那条 fatal 只出在 `--ignored` 那条上，不带它的那条从
     // pathspec 处开始遍历、最高只折叠到 pathspec 自己，所以这一侧深多少层都答得出
     write(cwd, 'fresh/deep/deeper/v.ts', 'export const v = 1;\n');
-    // **被忽略的一片嵌在一个未跟踪目录里**。它钉的是「pathspec 退到第一段」只能当兜底、
-    // 不能当默认：无条件放宽的话这一片继承成「不灰显」，而没有任何东西会报错
+    // 未忽略查询折叠 `untracked/` 后，从磁盘补出的 `ig/` 仍需按 Git 规则灰显。
     write(cwd, 'untracked/keep.ts', 'export const keep = 1;\n');
     write(cwd, 'untracked/ig/hidden.ts', 'export const hidden = 1;\n');
+    // 文件通配规则可折叠整个有产物的目录，旁边的空目录仍按自身的规则判断。
+    write(cwd, 'glob-build/objects/main.o', 'object\n');
+    write(cwd, 'glob-build/objects/other.o', 'object\n');
+    for (const dir of [
+      'empty',
+      'glob-build/empty',
+      'src/empty-only/leaf',
+      'src/ig',
+      'untracked/mixed/ig',
+      'untracked/mixed/visible',
+    ]) {
+      mkdirSync(join(cwd, dir), { recursive: true });
+    }
     // 二进制与符号链接各一份：只读读文件那条路的两个分支，后者同样指向仓库外。**扩展名刻意不是
     // 图片**：图片是二进制里被放行的那一支，这里钉的是没被放行的那一档
     writeFileSync(join(cwd, 'logo.bin'), binaryBytes('logo'));
