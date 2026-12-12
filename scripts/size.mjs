@@ -1,12 +1,8 @@
 #!/usr/bin/env node
 // 产物体积门禁。
 //
-// 零依赖纯 JS，可由 `node scripts/size.mjs` 直接执行——它要在没有 pnpm、
-// 没有 node_modules 的 CI matrix 机器上跑，package.json 里的 `size` 只是别名。
-//
-// 用法：
-//   node scripts/size.mjs            对照门禁，超预算即以非 0 退出
-//   node scripts/size.mjs --json 以 JSON 输出实测值（用于回填表格）
+// CI 在 build 作业对同一份 dist/ 跑一次。不同 Node 版本自带的 zlib 会让 gzip 结果产生方差。
+// 本地先构建，再运行 `pnpm size` 查看实测和预算，传入 `--json` 可输出 JSON。
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
