@@ -82,24 +82,19 @@
 
 ## hljs 语言清单
 
-`import hljs from 'highlight.js/lib/core'`，再**逐个显式注册** **22 个语言模块**：`javascript` / `typescript` / `json` / `css` / `scss` / `xml` / `markdown` / `python` / `go` / `rust` / `java` / `kotlin` / `swift` / `c` / `cpp` / `csharp` / `bash` / `yaml` / `ini` / `sql` / `php` / `ruby`。注册清单是白名单，增删语言即增删体积。
+从 `highlight.js/lib/core` 按需装配，逐个显式注册 [`hljs.ts`](../../src/web/diff/hljs.ts) 中 `LANGUAGES` 列出的模块。增删语言会改变 JS 体积。
 
 - **别名不是模块，不得单独 import**：`jsx` 属 `javascript`、`tsx` 属 `typescript`、`toml` 属 **`ini`**、`html` 属 `xml`。`highlight.js/lib/languages/{jsx,tsx,toml}` 不存在，写了构建期 resolve 失败。
-- **`plaintext` 必须与这 22 个一起注册，它是兜底而非语言**：`lib/core` 不自带它，漏注册时 `hljs.highlight()` 抛 `Unknown language: "plaintext"`，**整个 diff 视图渲染失败**——diff 里出现 `LICENSE` / `Dockerfile` / `.txt` 即触发。
+- **显式注册兜底模块 `plaintext`。** diff 遇到无法识别语言的文件时会用它，漏注册会让 `hljs.highlight()` 抛错，整个 diff 视图渲染失败。
 - 配色 CSS 不来自 highlight.js，与语言清单增删互不影响（见 [`style.md`](style.md)）。
 
 ## 扩展名 / 文件名 → 语言的补漏表
 
 **两个视图共用 `languageOf(path)`（`src/web/diff/hljs.ts`），它是全项目唯一一条语言判据。** 各写一份的症状是同一个文件在 diff 里有色、在文件视图里没色。
 
-- **判定是三道，顺序不能换**：我们的补漏表 → hljs 模块自带的 `aliases` → diff2html 那张 `languagesToExt`（每道结果都要过 `getLanguage()`），全落空才是 `plaintext`。**第三道不能砍、也不许抄成自己的表**：它随 `highlight.js-helpers.js` 早就在产物里（那三个切分函数也住在那里）、体积为 0，实测比前两道多认 88 个扩展名（`pyi` / `jsonl` / `rake` …），砍掉后它们静默变纯文本；抄件则不会跟上游更新。
-- **第三道排在最后**：`properties` 这类两边都认的得按我们的判——上游映到一个我们没注册的模块。
-- **表里的值只允许是那 22 个已注册模块**，映射到别的名字静默退回 plaintext。
-- **表里查出来的东西要先验 `typeof`**：两张表都是对象字面量，`a.constructor` 这样的文件名会取出**构造函数**，`getLanguage()` 对它当场抛，炸的是整个视图。
-- **只补后两道都接不住的那几个，不重建全表**：
-  - **`vue` / `svelte` / `astro` / `xaml` → `xml`**：上游没有这些模块，`xml` 已足够（SFC 的另两段见下一节）。
-  - **`env` / `conf` / `properties` / `editorconfig` → `ini`**：语法就是 `KEY=value` + `#` 注释。`cfg` 不在表里——第三道已映到 `ini`（`hljs.test.ts` 逐条校）。
-  - **`.env.local` 这类多段名按文件名规则命中**，规则只有 `.env` 一条；`Dockerfile` / `Makefile` 对应的模块没注册，写规则也只是绕回 plaintext。
+- **先按文件名接住 `.env.local` 这类多段名。** 其余文件优先查扩展名补漏表，未命中表时用扩展名查 hljs 的别名。查不到已注册的语言时，再交给 diff2html 的 `languagesToExt`，最后回退到 `plaintext`。
+- **补漏表的值用已注册的语言名，只补上游未能识别的类型。** 例如 `properties` 用 `ini`，上游映到的模块没有注册。保留对 `languagesToExt` 的直接调用，它已随高亮辅助函数打进产物，接住 `pyi`、`jsonl`、`rake` 等扩展名。
+- **表的结果先验类型和注册状态。** `a.constructor` 之类的文件名会从对象字面量取到构造函数，直接传给 `getLanguage()` 会让整个视图渲染失败。
 
 ## 单文件组件的区块高亮
 
@@ -121,13 +116,4 @@
 
 ## 产物体积门禁
 
-门禁值为预算而非承诺。**主导项是语言清单**：要压体积第一刀砍它，要加语言先看这张表还剩多少。
-
-| 产物 | 门禁 | 当前实测 |
-|---|---|---|
-| 前端 JS（明文） | ≤ 350 KB | 229.0 KB |
-| 前端 JS（gzip） | ≤ 120 KB | 79.5 KB |
-| 前端 CSS（明文，自建 hljs 主题 + Tailwind 产物） | ≤ 48 KB | 28.2 KB |
-| 前端 CSS（gzip） | ≤ 10 KB | 6.4 KB |
-
-**CSS 与 JS 一样明文、gzip 两道并卡**（理由见 [`../decisions/web.md`](../decisions/web.md)）。单次小幅增量两道都够不着，review 时看一眼 `dist/web/app.css` 的增量。
+先运行 `pnpm build`，再用 `pnpm size` 查看本次构建的体积和预算。预算以 [`scripts/size.mjs`](../../scripts/size.mjs) 为准，JS 和 CSS 各检查明文与 gzip 的总量。高亮语言是 JS 体积的主要来源，新增语言时核对预算余量。检查 CSS 改动时对照 `dist/web/app.css` 的增量，总量门禁只在超预算时失败。[决策与实测](../decisions/web.md)

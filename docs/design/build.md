@@ -98,7 +98,7 @@ site/                  官网：一张静态页 + 独立的 vite config，与产
 - `pnpm-lock.yaml` 入库，所有非交互安装用 `pnpm install --frozen-lockfile`。
 - **严格 node_modules 是资产不是障碍**：禁 `shamefullyHoist` / `nodeLinker: hoisted`。任何被 import 的包必须由我们自己声明：`diff`（词级差异）因此进了 `devDependencies`，钉在与 diff2html 解析到的那份相同的版本上，产物里只有一份——**升级 diff2html 或 `diff` 时用 `pnpm why diff` 核一下仍是一份**，分成两份不报错，只是产物多带一份同名库；diff2html 剩下的传递依赖 `@profoundlogic/hogan` **我们的代码与配置不得直接引用**。
 - **依赖的生命周期脚本默认不执行**：需要执行的包必须显式列进 **`allowBuilds`**（已知 `lefthook`——它靠安装后脚本把 git hooks 写进 `.git/hooks`，脚本没跑时 hooks 静默没装、提交前检查全线失效）。漏列时让 install 以非零退出的是 **`strictDepBuilds`**——默认 `true`，仍**显式写进 `pnpm-workspace.yaml`、由 CI 查这一行**：漏列的若不是 lefthook，它是唯一会响的东西，设成 `false` 就退回「安装照常成功、脚本被静默跳过」。判据是两条并列：**安装以 0 退出** + 钩子文件实际存在（不用 `pnpm ignored-builds`，实测见 [`toolchain.md`](../decisions/toolchain.md)）。**只看钩子文件会在 CI 上假红**（lefthook 的 postinstall 检测到 `CI` 就跳过 `lefthook install`），故 CI 的安装步骤必须设 `LEFTHOOK=1`。
-- **`test/fixtures/` 的生成脚本与 `scripts/` 下的门禁脚本必须是零依赖纯 JS、可由 `node <路径>` 直接执行**，`package.json` 里的 `fixtures` / `bench:startup` / `size` / `check:css` / `check:global` / `check:inotify` 只是别名。理由与下方 matrix 档「完全不装依赖」同源：这些脚本要在没有 pnpm、没有 `node_modules` 的 matrix 机器上跑。
+- **`test/fixtures/` 的生成脚本与 `scripts/` 下的门禁脚本保持零依赖纯 JS。** 这样 matrix 可直接用 Node 生成测试仓库、检查冷启动。脚本入口见 [`package.json`](../../package.json)，各门禁的运行位置见 [门禁表](../gates.md#门禁--它挡住哪条静默故障)。
 
 ## 产物结构与 TypeScript 配置
 
