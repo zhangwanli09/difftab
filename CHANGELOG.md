@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.1](https://github.com/zhangwanli09/difftab/compare/v0.15.0...v0.15.1) (2026-12-12)
+
+
+### Bug Fixes
+
+* **tree:** show empty directories in Files ([#172](https://github.com/zhangwanli09/difftab/issues/172)) ([adcce3d](https://github.com/zhangwanli09/difftab/commit/adcce3d238c42ce50e74412a80699df11bee80f1))
+
 ## [0.15.0](https://github.com/zhangwanli09/difftab/compare/v0.14.1...v0.15.0) (2026-10-30)
 
 
