@@ -22,7 +22,7 @@
 
 **JS 只许在 `src/web/diff/` 里 import `diff2html`**，而且只剩两个深导入：`diff-parser.js`（`parse.ts`）与 `ui/js/highlight.js-helpers.js`（`render.ts` 的三个切分函数、`hljs.ts` 的第三道语言判定）。CSS 一条都不引。违反时不报错，只是触点又散回各处。
 
-- 由 `biome.json` 静态拦截：`src/web/**` 的 override 禁 `diff2html`，`src/web/diff/**` 的 override 放开它，并原样带上其余条目（替换不合并，见 AGENTS.md 红线）——**往 `src/web/**` 加新禁令时两处都要加**。
+- `biome.json` 在 `src/web/**` 禁用 `diff2html`，只在 `src/web/diff/**` 放行。`src/web/diff/**` 的 override 带齐其余限制，**往 `src/web/**` 加新禁令时两处都要加**。见 [Biome 边界规则](build.md#四条边界不变式)。
 - **`diff` 由我们自己声明**（钉在与 diff2html 解析到的那份相同的版本上，升级时的核对见 [`build.md`](build.md)）；**`@profoundlogic/hogan` 仍是禁止直接引用的传递依赖**，而且已经不在产物里——它只被我们不再 import 的 renderer 用到。
 - 组件只经 `diff/render.ts` 的 `prepareDiff()`、`DiffLine` / `PreparedHunk` / `DiffOutputFormat` 类型与 `diff/rows.ts` 的排版函数接触这一层。
 

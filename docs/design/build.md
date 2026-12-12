@@ -74,7 +74,7 @@ site/                  官网：一张静态页 + 独立的 vite config，与产
 
 | 位置 | 选型 | 理由 |
 |---|---|---|
-| 包管理器 | pnpm | 严格 node_modules（不扁平化）+ 内容寻址存储。**版本的唯一事实来源是 `package.json` 的 `packageManager` 字段** |
+| 包管理器 | pnpm | 严格 node_modules（不扁平化）+ 内容寻址存储 |
 | 构建 | Vite（Rolldown / Oxc） | Rolldown 已为默认 bundler |
 | 语言 | TypeScript（**仅 `--noEmit` 类型检查**） | 本项目不需要 declaration emit，转译交给 Vite / tsdown。**二进制名是 `tsc`**——`tsgo` 是预览包的名字，稳定版并入主包后已回归 `tsc` |
 | 前端框架 | Preact + @preact/signals | 见 [`web.md`](web.md) |
@@ -139,7 +139,9 @@ Vite dev server 在 `localhost:5173`，后端在 `127.0.0.1:<随机端口>`，�
 
 ## 官网（`site/`）
 
-一张英文静态页，由 Vercel 的 Git 集成构建并部署到 `difftab.vercel.app`：PR 出 preview 部署，main 出 production。构建配置在仓库根的 `vercel.json`，Vercel 控制台只负责连仓库。它与产品**互不相干**：不 import `src/`，产品门禁（`check:css`、`size`、冒烟）只看 `dist/web`，官网红了也不挡发版。
+一张英文静态页，由 Vercel 的 Git 集成构建并部署到 `difftab.vercel.app`。PR 出 preview 部署，main 出 production。构建配置在仓库根的 `vercel.json`，Vercel 控制台负责连仓库。
+
+本地开发用 `pnpm site:dev`。验证部署产物先跑 `pnpm site:build`，再用 `pnpm exec vite preview --config site/vite.config.ts` 打开。
 
 - **官网的构建检查是 Vercel 部署挂在 PR 上的那条状态检查，不得并进 `ci.yml`**：`ci.yml` 会被 `release.yml` 在 release commit 上复跑，并进去等于官网红了挡发版。没有 PR 上这道时 CI 全绿合进 main、部署才失败，线上静默停在上一版。**fork 来的 PR 受 Vercel 的 Git Fork Protection 约束，维护者在 Vercel 上授权后才构建**——未授权时那条检查根本不出现，不是绿，合并前要看一眼它在不在。
 - **`vercel.json` 里四个键不能交给默认值**：`framework` 必须是 `null`（即 Other）——devDependencies 里有 vite，探测会认成 Vite 预设，去跑产品那份 `pnpm build`、拿 `dist/` 当站点；`buildCommand` / `outputDirectory` 因此显式指向 `site:build` / `site/dist`；`installCommand` 显式带 `--frozen-lockfile`，不赌 Vercel 的构建环境里有没有 `CI`。项目的 Root Directory 必须留在仓库根：页面引 `../assets/…`，锁文件也在根。
@@ -151,4 +153,4 @@ Vite dev server 在 `localhost:5173`，后端在 `127.0.0.1:<随机端口>`，�
 - **不写会过期的数据**：版本号、日期、star 数一律不进页面，它们过期了没有任何东西会响。
 - **明暗只跟随系统**：主题 token 写成 `light-dark()` 双值、由 `color-scheme` 切换，类名里不写 `dark:`；双值 token 不得加不透明度修饰符（`bg-ink/10`），Tailwind 会把它塞进 `color-mix()`、整条声明作废。
 - **favicon 与产品页同一段，页眉符号也是生成的**：`scripts/logo.mjs` 回写两份 `index.html` 的 favicon 与 `site/index.html` 的 `<!-- mark -->` 一段，`logo.test.ts` 全都钉。页眉符号不要 Chrome，没有 Chrome 的机器上照样回写。**别把标记之间那段改成手写**——下次跑脚本会被整段覆盖，而只改几何不跑脚本时红的是测试。
-- **文案是 README 的子集，没有门禁兜底**：README 的特性、Non-goals、CLI 选项或安全口径改了，`site/index.html` 不会有任何东西变红，症状只是官网与 README 说法不一。
+- **文案是 README 的子集。** 两处同步由 [对外文档约定](../../AGENTS.md#对外文档) 触发。

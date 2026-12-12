@@ -1,11 +1,5 @@
 <!--
-Please read CONTRIBUTING.md first if you have not.
-
-Two things worth knowing before you spend time here:
-  · Requirements and design live in docs/ and are the single source of truth. A behaviour
-    change lands there before it lands in code.
-  · difftab never writes to the repository it is looking at. Pull requests adding a
-    repository write operation are declined regardless of how they are gated.
+See CONTRIBUTING.md for the development setup, required checks and PR title format.
 -->
 
 ## What this changes
@@ -22,7 +16,6 @@ Two things worth knowing before you spend time here:
 - [ ] `pnpm build` then `pnpm test:smoke` passes (smoke runs against `dist/`, so a stale
       build fails in misleading ways)
 - [ ] Behaviour changes are reflected in `docs/` first
-- [ ] New tests, if any, live in `test/unit/server/` or `test/unit/web/` — anywhere else
-      under `test/unit/` and they are silently never run
+- [ ] Every new unit test matches its Vitest project's `include` pattern
 - [ ] If this adds a gate or assertion, it was made to fail once, on purpose, to prove it
       is wired up

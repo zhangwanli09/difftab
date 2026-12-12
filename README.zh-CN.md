@@ -102,7 +102,7 @@ difftab
 
 ## 明确不做
 
-difftab 刻意只是个查看器。长期不做：任何仓库写操作、代码编辑、账号与云同步、多用户评审流程。完整清单与理由见 [CONTRIBUTING.md](CONTRIBUTING.md#the-read-only-promise-is-not-negotiable)。
+difftab 是个查看器。任何仓库写操作、代码编辑、账号与云同步、多用户评审流程都不在范围内。见[产品边界](docs/spec.md#明确不做non-goals)。
 
 ## 参与开发
 
@@ -112,7 +112,7 @@ pnpm build                       # 前端 Vite + 后端 tsdown
 node bin/difftab.js              # 查看当前仓库
 ```
 
-其余在 [CONTRIBUTING.md](CONTRIBUTING.md)：dev server 怎么起、门禁清单，以及那几条「坏了不报错」的地方；需求与设计的唯一事实来源是 [`docs/`](docs/README.md)。
+开发环境与检查见[贡献者指南](CONTRIBUTING.md)。需求与设计见 [`docs/`](docs/README.md)。
 
 ## License
 

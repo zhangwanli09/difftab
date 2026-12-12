@@ -1,39 +1,21 @@
 # Contributing to difftab
 
-Thanks for taking a look. This is a small, opinionated tool; the sections below are the
-things that are easy to get wrong here and hard to catch in review.
-
-> Requirements and design live in [`docs/`](docs/README.md) and are currently written in
-> Chinese. They are the single source of truth: **a requirement change lands in `docs/`
-> before it lands in code.** [`AGENTS.md`](AGENTS.md) is the short version — a summary,
-> a routing table, and the cross-cutting "violating this doesn't error, it just silently
-> misbehaves" rules; the directory-scoped ones live in the `docs/design/` file it routes to.
+Requirements and design live in [`docs/`](docs/README.md) and are written in Chinese.
+**Update the requirements there before changing the code.**
 
 ## Before you open a pull request
 
-- **Read the Non-goals in [`docs/spec.md`](docs/spec.md) first if you are adding a feature.**
-  Some things are permanently out of scope, not merely unbuilt — see below.
-- **Check the routing table in [`AGENTS.md` §4](AGENTS.md#4-改动前必读)** for which file under
-  [`docs/design/`](docs/design/) covers the area you are touching, and read that one.
-  Most of it exists because something silently broke once.
+- Read the [Non-goals](docs/spec.md#明确不做non-goals) before adding a feature.
+- Read every design document that matches your change in the [routing table](AGENTS.md#改动前必读).
 - Open an issue first for anything beyond a bug fix. It saves you writing code against a
   design decision that was already made and written down.
 
 ## The read-only promise is not negotiable
 
-difftab never writes to the repository it is looking at: no stage/unstage, no commit,
-no discard, no pull/push, no branch, no stash. A pull request that adds a repository write
-operation will be declined regardless of how it is implemented or gated. Two CI gates
-enforce this (a `GIT_TRACE` command allowlist and a byte-for-byte `.git` comparison), and
-they are meant to be inconvenient.
-
-To be clear about the scope: this constrains **what git commands the product's code runs**,
-not what git commands you run while developing. Committing, branching and pushing in this
-repository are completely normal.
-
-Also permanently out of scope: editing code, accounts and cloud sync, and multi-user
-collaboration (PR review, comments, approvals). The full list, with the reasoning, is in
-[`docs/spec.md`](docs/spec.md).
+difftab only reads the repositories it inspects. Pull requests that add a repository
+write operation will be declined. Development uses normal Git workflows in the difftab
+checkout. The [Git design](docs/design/git.md) covers product calls, and the
+[read-only checks](docs/design/build.md#只读性的验证方式) cover how CI verifies them.
 
 ## Setting up
 
@@ -66,42 +48,18 @@ the local `package.json` is itself `difftab`, links the working tree, and runs y
 
 ## Gates
 
-Everything below has to be green. CI is the arbiter, not your machine — the two disagree
-more often than you would expect.
+Run the source checks, then build before running the smoke tests against `dist/`.
 
-| | |
-|---|---|
-| `pnpm lint` | Biome check. CI uses `pnpm exec biome ci` |
-| `pnpm typecheck` | `tsc --noEmit`, one config per side |
-| `pnpm test` | Vitest, against the TS sources |
-| `pnpm test:smoke` | `node --test`, against `dist/` — **run `pnpm build` first** |
-| `pnpm size` | bundle size budget |
-| `pnpm bench:startup` | cold start ≤ 300 ms |
-| `pnpm check:css` | CSS cascade ordering |
-| `pnpm check:pack` | published tarball contents |
-| `pnpm check:bin` | `bin/difftab.js` is committed as `100755` and untouched by the build |
+```bash
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm test:smoke
+```
 
-See [the gate reference](docs/gates.md#门禁--它挡住哪条静默故障) for coverage and CI jobs.
-
-## Things that fail silently
-
-Cross-cutting ones are listed in [`AGENTS.md`](AGENTS.md) §5; directory-scoped ones
-live in the `docs/design/` file that §4 routes to, with the evidence in
-[`docs/decisions/`](docs/decisions/). The four that bite most often:
-
-- **Architecture boundaries.** git subprocesses may only appear in `server/git`; launching
-  a browser only in `server/cli`; `src/web` must not import `src/server` (except
-  `shared/`). Biome's `noRestrictedImports` catches the import direction — but it only
-  reads import specifiers, so the rule still stands where lint cannot see it.
-- **Test layout.** Vitest projects include specific paths: `test/unit/server/` (node) and
-  `test/unit/web/` (happy-dom). A test file placed anywhere else under `test/unit/`
-  **belongs to no project, is never run, and the suite stays green.**
-- **CSS layering.** The highlight.js theme must stay unlayered, so Tailwind's preflight
-  can never override it. Wrapping it in an `@layer` breaks nothing visibly at first; the
-  syntax colours just quietly lose to the base layer.
-- **git invocation details.** `-z`, `core.quotePath=false`, `GIT_OPTIONAL_LOCKS=0` and
-  `GIT_LITERAL_PATHSPECS=1` are set in the wrapper layer for reasons that each have a
-  test. Removing one does not produce an error.
+The [gate reference](docs/gates.md#门禁--它挡住哪条静默故障) lists the full set of checks,
+what each catches, and where CI runs it.
 
 ## Commits and pull requests
 
@@ -115,10 +73,8 @@ and why rather than how.
 `main` takes squash merges only, so **a pull request lands as one commit**. One pull
 request does one thing — don't mix a refactor into a feature change. Two consequences:
 
-- **The PR title follows the same format.** For a PR with more than one commit, the title
-  becomes the subject of the commit on `main`.
-  That subject is also what lands in `CHANGELOG.md`, and its type decides the next
-  version, so write it for users.
+- **The PR title follows the same format.** It becomes the subject of the commit on
+  `main`, which release-please uses for [versioning and release notes](RELEASING.md#how-a-release-happens).
 - **Branch commit messages end up in `main` too.** They are concatenated into the body of
   the squashed commit, so a `wip` or `address review` stays in the history unless it is
   tidied up at merge time.
