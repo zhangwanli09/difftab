@@ -139,10 +139,9 @@ instead, so everything still refreshes; it may just land a second or two later.
 
 ## Non-goals
 
-difftab is deliberately a viewer. Permanently out of scope: any repository write operation,
-code editing, accounts and cloud sync, and multi-user review workflows. The full list,
-and the reasoning, is in
-[CONTRIBUTING.md](CONTRIBUTING.md#the-read-only-promise-is-not-negotiable).
+difftab is a viewer. Repository writes, code editing, accounts and cloud sync, and
+multi-user review workflows are permanently out of scope. See the
+[product boundaries](docs/spec.md#明确不做non-goals).
 
 ## Contributing
 
@@ -152,9 +151,8 @@ pnpm build                       # frontend (Vite) + backend (tsdown)
 node bin/difftab.js              # inspect this checkout
 ```
 
-[CONTRIBUTING.md](CONTRIBUTING.md) has the dev-server setup, the gates, and the things
-that fail silently rather than loudly; [`docs/`](docs/README.md) holds requirements and
-design, the single source of truth.
+See the [contributor guide](CONTRIBUTING.md) for development setup and checks.
+Requirements and design live in [`docs/`](docs/README.md).
 
 ## License
 

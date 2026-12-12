@@ -1,6 +1,6 @@
 # 门禁、测试数据与发布产物
 
-> 「什么东西保证这个项目没坏」的清单。约束本身在 [`design/`](design/) 与 `AGENTS.md` 第 5 节，本文只说**怎么验**。
+> 约束见 [设计文档](design/) 与 [跨模块红线](../AGENTS.md#红线)。这里记录门禁覆盖范围、本地运行前提和真机验收状态。
 
 ## 两条口径
 
@@ -29,6 +29,8 @@
 
 ## 门禁 → 它挡住哪条静默故障
 
+本地先看 [常规检查](../CONTRIBUTING.md#gates)。`size`、`bench:startup`、`check:css`、`check:pack`、`check:global` 和 `check:inotify` 都以已有构建产物为前提，先执行 `pnpm build`。执行 `pnpm check:bin` 时，脚本会自己构建。
+
 | 门禁 | 挡住什么 | 在哪跑 |
 |---|---|---|
 | Biome（本地 `pnpm lint`，CI `pnpm exec biome ci`） | 架构边界的 import 方向反了（`src/web` 反向 import `src/server`、`git`/`watch` 反向 import `http`/`cli`）——**只看 import 说明符，换个拿到 `child_process` 的方式就绕过去了** | build |
@@ -56,7 +58,7 @@
 
 ## 测试数据（`pnpm fixtures`）
 
-生成脚本对测试仓库执行 `git init` 等写操作，属**开发流程的 git**，不受只读承诺约束。脚本零依赖纯 JS，测试自己调 `makeFixtures()` 写临时目录、按需只生成用得到的几个。
+`pnpm fixtures` 默认生成到 `test/fixtures/repos/`。测试直接调用 `makeFixtures()`，按需在临时目录生成仓库。生成脚本是零依赖纯 JS，对测试仓库执行 `git init` 等开发流程的写操作。
 
 **判据是「这个 fixture 决定不决定解析器的结构」，不是「它算不算边界情况」。** 下面这些各自钉住一个只能靠它证伪的形态。**右列只回答「它照红的是哪条前提、哪种写法」，机制与实测数字归 [`decisions/`](decisions/)**——写进来不报错，只是同一件事在两处各长一份，而改的时候只会想起一处。
 
