@@ -233,13 +233,10 @@ export interface ErrorPayload {
 export interface TreeEntry {
   /** 这一层里的名字，不含任何 `/`。 */
   name: string;
-  /** 相对仓库根、以 `/` 分隔的完整路径。原样来自 `-z` 输出。 */
+  /** 相对仓库根、以 `/` 分隔的完整路径。 */
   path: string;
   kind: 'directory' | 'file';
-  /**
-   * 被 `.gitignore` 忽略。**它是「这条来自第二次 `ls-files` 调用」这一事实本身**，不是从
-   * 路径推出来的——前端手上没有 `.gitignore` 的语义，推不出来也不该推（同 `conflicted`）。
-   */
+  /** 灰显由后端根据 Git 的忽略查询和目录折叠结果判定。 */
   ignored: boolean;
 }
 

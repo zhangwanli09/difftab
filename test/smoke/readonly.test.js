@@ -30,6 +30,7 @@ const READ_ONLY = new Set([
   'status',
   'diff',
   'ls-files',
+  'check-ignore',
   'cat-file',
   'log',
   'for-each-ref',
@@ -89,7 +90,16 @@ test('劫持真的生效——日志里确实记到了东西', async () => {
   assert.ok(commands.length >= 8, `只记到 ${commands.length} 条 git 调用，劫持多半没生效`);
 
   const seen = new Set(commands.map((c) => c.subcommand));
-  for (const expected of ['status', 'diff', 'rev-parse', 'ls-files', 'cat-file', 'log', 'grep']) {
+  for (const expected of [
+    'status',
+    'diff',
+    'rev-parse',
+    'ls-files',
+    'check-ignore',
+    'cat-file',
+    'log',
+    'grep',
+  ]) {
     assert.ok(seen.has(expected), `完整流程里没看到 git ${expected}——流程没跑到位`);
   }
 });
@@ -102,6 +112,26 @@ test('只出现只读白名单里的子命令', async () => {
     [],
     '产品执行了白名单之外的 git 子命令——4.1 的零写操作承诺被破坏',
   );
+});
+
+test('目录树保留忽略项的折叠，磁盘补项经固定的 check-ignore 命令判定', async () => {
+  const commands = await trace();
+  const ignoredLists = commands.filter(
+    ({ subcommand, argv }) => subcommand === 'ls-files' && argv.includes('--ignored'),
+  );
+  assert.ok(ignoredLists.length > 0);
+  for (const { argv } of ignoredLists) {
+    assert.ok(
+      argv.includes('--directory') && argv.includes('--no-empty-directory'),
+      argv.join(' '),
+    );
+  }
+
+  const checks = commands.filter(({ subcommand }) => subcommand === 'check-ignore');
+  assert.ok(checks.length > 0);
+  for (const { argv } of checks) {
+    assert.deepEqual(argv, ['check-ignore', '--no-index', '-z', '--stdin']);
+  }
 });
 
 test('diff 调用一律带上 -c core.quotePath=false 之外的只读形态，且不含 -M 之外的写标志', async () => {

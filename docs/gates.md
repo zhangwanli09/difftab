@@ -85,7 +85,7 @@
 | merge 停在冲突 / rebase 停在冲突 | 操作标注判据表的**优先级**——把 rebase 排在 merge 之后 |
 | linked worktree / submodule（含**父仓库**那一侧） | 状态文件拼 `<root>/.git` 而不按 `rev-parse --git-dir` 找；父仓库那一侧另挡目录树把 gitlink 当成文件画（mode `160000` 在普通 `ls-files` 输出里与一个文件一模一样） |
 | bare 仓库 | 是一句话拒绝还是抛 Node 异常栈 |
-| **带 `.gitignore` 的仓库**（被忽略的整目录 + 被忽略的单文件 + 未跟踪文件 + 符号链接） | 目录树的两条 `ls-files --others` 漏掉 `--directory`（被忽略的整目录会展开成逐个文件）、漏掉 `--ignored`（灰显那一档整个不出现），以及只读读文件那条路写成 `stat` 而不是 `lstat` |
+| **带 `.gitignore` 的仓库**（整目录规则、文件通配规则、未跟踪文件、空目录、符号链接） | 目录树的 `ls-files --others` 漏掉 `--directory` 或 `--no-empty-directory`（忽略查询逐文件输出）、漏掉 `--ignored`（忽略项消失）、磁盘补项丢失空目录的忽略状态，以及只读读文件把 `lstat` 写成 `stat` |
 | SHA-256 空仓库 | 空树哈希那个常量的实测来源 |
 
 **一条总原则：门禁不得晚于它所保护的代码，方案前提不得晚于依赖该前提的实现。** 把校验排在后面，等于在前面为绕过它留出最短路径。
