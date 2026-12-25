@@ -1,7 +1,3 @@
-// markdown 的渲染档：白名单清洗、URL 规则、图片改写，以及 FileView 什么时候走这一路。
-//
-// 清洗那几条钉的是「进页面的只剩白名单里的标签、属性与 URL」——漏了不报错，CSP 也只拦得住脚本。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FilePayload } from '../../../src/server/shared/protocol';
@@ -11,7 +7,6 @@ import { setReveal } from '../../../src/web/state/editors';
 import { markdownPreview } from '../../../src/web/state/store';
 import { resetEditors, setFileState, waitFor } from './helpers';
 
-/** 渲染进一个游离的容器再查 DOM：断言结构，不断言 marked 的空白与换行。 */
 function dom(markdown: string, path = 'docs/guide.md'): HTMLElement {
   const host = document.createElement('div');
   host.innerHTML = renderMarkdown(path, markdown);
@@ -46,7 +41,6 @@ describe('renderMarkdown', () => {
     expect(heading?.querySelector('img')?.getAttribute('width')).toBe('40');
     const badge = host.querySelector('p[align="center"] a');
     expect(badge?.getAttribute('href')).toBe('https://npmjs.com');
-    // 外链徽章不加载，画成 alt 文本
     expect(badge?.querySelector('img')).toBeNull();
     expect(badge?.querySelector('.md-image-alt')?.textContent).toBe('npm');
   });
@@ -61,7 +55,6 @@ describe('renderMarkdown', () => {
     expect(div?.getAttribute('class')).toBe('hljs-keyword');
     expect(div?.hasAttribute('style')).toBe(false);
     expect(div?.hasAttribute('onclick')).toBe(false);
-    // 不在表里的标签拆掉外壳、留下孩子
     expect(div?.textContent).toBe('kept font');
     const img = host.querySelector('img');
     expect(img?.hasAttribute('onerror')).toBe(false);
@@ -90,7 +83,6 @@ describe('renderMarkdown', () => {
     ]);
     expect(anchors[0]?.getAttribute('target')).toBe('_blank');
     expect(anchors[0]?.getAttribute('rel')).toBe('noopener noreferrer');
-    // 标题没有 `id`，锚点放行了也只改地址栏不滚动
     expect([...host.querySelectorAll('.md-link')].map((span) => span.textContent)).toEqual([
       'top',
       'rel',

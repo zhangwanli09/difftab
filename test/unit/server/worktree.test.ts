@@ -1,8 +1,3 @@
-// 仓库边界那两道门与行数口径。
-//
-// 这两样先前住在 `diff.ts` 里，而 `tree.ts` / `file.ts` 反向 import 它——于是「只读读磁盘」
-// 这个 concern 没有 owner。搬进 `worktree.ts` 之后用例也跟着搬到这里。
-
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -45,7 +40,6 @@ describe('resolveInRepo（两道边界只此一个入口）', () => {
     await expect(resolveInRepo(root, join('/etc', 'passwd'), file)).rejects.toBeInstanceOf(
       WorktreeError,
     );
-    // 指向仓库根自身也不是一个文件
     await expect(resolveInRepo(root, '.', file)).rejects.toBeInstanceOf(WorktreeError);
   });
 
@@ -68,13 +62,10 @@ describe('resolveInRepo（两道边界只此一个入口）', () => {
   });
 
   test.skipIf(WINDOWS)('中间段是符号链接时被第二道挡下，末段跟不跟随由调用方定', async () => {
-    // 字面量那道放行（`linkdir/secret.txt` 看着老实待在仓库内），realpath 那道才挡得住
     await expect(resolveInRepo(root, 'linkdir/secret.txt', file)).rejects.toBeInstanceOf(
       WorktreeError,
     );
-    // 列目录那侧连末段也要展开——`readdir` 本来就跟
     await expect(resolveInRepo(root, 'linkdir', dir)).rejects.toBeInstanceOf(WorktreeError);
-    // 而读文件那侧末段不跟：链接自己是合法的展示对象
     expect((await resolveInRepo(root, 'linkdir', file)).path).toBe('linkdir');
   });
 });
@@ -84,7 +75,6 @@ describe('countLines（全仓唯一一份行数口径）', () => {
     expect(countLines(Buffer.from(''))).toBe(0);
     expect(countLines(Buffer.from('a\n'))).toBe(1);
     expect(countLines(Buffer.from('a\nb\n'))).toBe(2);
-    // 没有末尾换行时最后那截照样算一行
     expect(countLines(Buffer.from('a\nb'))).toBe(2);
   });
 

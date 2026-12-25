@@ -1,6 +1,3 @@
-// `Search` 档：防抖、开关进 query、新查询作废旧结果、看不见时只记一笔切回来补搜、汇总行与截断提示、
-// 命中段高亮、折叠、点命中行打开文件并跳行。fetch 一律打桩。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SearchPayload } from '../../../src/server/shared/protocol';
@@ -101,7 +98,6 @@ describe('search state', () => {
     expect(calls).toHaveLength(0);
     ensureSearchFresh();
     await waitFor(() => expect(calls).toHaveLength(1));
-    // 补过了就不再补
     ensureSearchFresh();
     await refreshSearch(true);
     expect(calls).toHaveLength(2);

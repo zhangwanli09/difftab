@@ -1,9 +1,3 @@
-// 编辑器标签栏的列表模型。
-//
-// 钉的是几条「不报错、只是不对」：预览 tab 每组只有一个且被**原位**顶掉（追加时位置会跳）、固定
-// 幂等不 toggle（一次双击是三个事件，toggle 会在双击时把已固定的解开）、关活动 tab 按右邻居优先、
-// 改名撞上已开着的 tab 要并入而不是留两个同键的。
-
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   activeEditor,
@@ -45,8 +39,6 @@ describe('openEditor', () => {
   });
 
   it('再开一个预览时原位顶掉旧预览，并把被顶掉的那个交回来', () => {
-    // 预览夹在两个固定 tab 中间（直接摆出这个形状：公开操作只会把预览追加在末尾）：顶掉之后
-    // 新的还在中间那个位置，不跳到末尾
     activeGroup.value.editors.value = [
       { kind: 'diff', path: 'a.ts', pinned: true },
       { kind: 'diff', path: 'b.ts', pinned: false },
@@ -85,7 +77,6 @@ describe('openEditor', () => {
     ]);
     expect(activeEditorKey.value).toBe('file:b.ts');
 
-    // 预览 a.ts 再以固定档打开：不追加、就地转正、切过去
     expect(openEditor('diff', 'a.ts', true)).toBeNull();
     expect(editors.value).toEqual([
       { kind: 'diff', path: 'a.ts', pinned: true },
@@ -199,7 +190,6 @@ describe('renameEditor', () => {
     renameEditor('diff', 'a.ts', 'c.ts');
     expect(keys()).toEqual(['diff:b.ts', 'diff:c.ts']);
     expect(activeEditorKey.value).toBe('diff:c.ts');
-    // 预览并入固定，结果是固定
     openPinned('diff', 'd.ts');
     openEditor('diff', 'e.ts');
     renameEditor('diff', 'd.ts', 'e.ts');
@@ -218,7 +208,6 @@ describe('renameEditor', () => {
     expect(keys()).toEqual(['diff:b.ts']);
     expect(contextOf(editors.value[0] as Editor)).toBe('unavailable');
 
-    // 反过来也一样：幸存者是 hunks、并进来的是 full
     openPinned('diff', 'c.ts');
     openPinned('diff', 'd.ts');
     setEditorContext('diff:d.ts', 'full');
@@ -259,7 +248,6 @@ describe('分屏（编辑器组）', () => {
   const findEditorIn = (group: EditorGroup, key: string): Editor | undefined =>
     group.editors.value.find((editor) => keyOf(editor) === key);
 
-  /** 一组里开着 a、b 两个固定 tab，把 b 分到右组。回左右两组。 */
   function splitAB(): [EditorGroup, EditorGroup] {
     openPinned('diff', 'a.ts');
     openPinned('diff', 'b.ts');
@@ -380,7 +368,6 @@ describe('分屏（编辑器组）', () => {
 
   it('逐组改名并入后两组同档：取靠后的那档', () => {
     const [left, right] = splitAB();
-    // 左组：a（hunks）、b（full）；右组：b 移走后只开着 a（hunks）
     openPinned('diff', 'a.ts');
     moveEditor(right, 'diff:b.ts', left);
     focusEditor('diff:a.ts', right);

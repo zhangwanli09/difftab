@@ -1,8 +1,3 @@
-// 解析与行序：`parsePatch()`、配对、两种版式的行序、词级区间。全是纯函数，不碰 DOM。
-//
-// 配对规则照搬 diff2html 3.4.56 的默认（`matching: 'none'`），这里钉的是「页面上一直以来的样子」：
-// 改了它不报错，只是并排时哪一行对着哪一行悄悄变了。
-
 import { describe, expect, it } from 'vitest';
 import { type PatchLine, parsePatch } from '../../../src/web/diff/parse';
 import {
@@ -13,7 +8,6 @@ import {
   wordRanges,
 } from '../../../src/web/diff/rows';
 
-/** 按「种类 + 正文」造一行，行号不参与配对 */
 const line = (spec: string): PatchLine => {
   const kind = ({ ' ': 'context', '-': 'delete', '+': 'insert' } as const)[
     spec[0] as ' ' | '-' | '+'
@@ -58,7 +52,6 @@ describe('parsePatch', () => {
   });
 
   it('只改了权限位：一段、没有 hunk，不是错误', () => {
-    // 调用方据此画「File without changes.」，而不是一张空表
     expect(
       parsePatch(`diff --git a/run.sh b/run.sh
 old mode 100644
@@ -68,8 +61,6 @@ new mode 100755
   });
 
   it('类型变了的路径是两段，段界留着', () => {
-    // 符号链接换成普通文件：git 给一段删除、一段新增。两段是两个文件版本，语言判定的状态不能
-    // 从前一段带进后一段——拼成一段时不报错，只是后一段从错的状态起步
     const sections = parsePatch(`diff --git a/link b/link
 deleted file mode 120000
 index 1111111..0000000
@@ -96,7 +87,6 @@ index 0000000..2222222
 });
 
 describe('groupLines / unifiedLines / splitRows', () => {
-  // 一段删除后紧跟插入是一组；插入之后再出现删除就开新组；上下文把组切开
   const lines = [' a', '-b', '-c', '+B', ' d', '+e', '-f', '+F', '+G'].map(line);
 
   it('分组', () => {
@@ -149,7 +139,6 @@ describe('wordRanges', () => {
   it('任一侧超长就不算', () => {
     const long = 'a '.repeat(MAX_WORD_DIFF_LENGTH);
 
-    // 正面断言：同样的改动在不超长时是有标记的
     expect(wordRanges('a b', 'a c').deleted).not.toHaveLength(0);
     expect(wordRanges(long, `${long}c`)).toEqual({ deleted: [], inserted: [] });
   });
@@ -160,11 +149,8 @@ describe('wordRanges', () => {
     const pick = (line: string, ranges: { start: number; end: number }[]) =>
       ranges.map((r) => line.slice(r.start, r.end));
 
-    // 正面对照：不忽略时缩进本身就是一处差异
     expect(pick(after, wordRanges(before, after).inserted)).toContain('      ');
-    // 两侧的空白宽度不同：共用一个偏移累加时，旧侧从第一处缩进起就整体错开、标到别的字上
     const { deleted, inserted } = wordRanges(before, after, true);
-    // 标记里可以带着词前那个空格（`diff` 包把它算进词里），但不会落到缩进或别的字上
     expect(pick(before, deleted).map((part) => part.trim())).toEqual(['b']);
     expect(pick(after, inserted).map((part) => part.trim())).toEqual(['c']);
     expect(deleted[0]?.start).toBeGreaterThan(before.indexOf(','));

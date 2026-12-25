@@ -1,6 +1,3 @@
-// `History` 那一档：锚点分页、展开即取详情、commit tab 的键与高亮、SSE 下的取舍。fetch 一律打桩，
-// 断言请求的 query 而不是字符串拼法。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type {
@@ -188,7 +185,6 @@ describe('列表与翻页', () => {
     const list = mergeFirstPage(null, page(100, 100, 2, true));
     const amended = page(200, 200, 2, true);
     expect(mergeFirstPage(list, amended)).toEqual({ ...amended, anchor: sha(200), offset: 0 });
-    // 旧 HEAD 在、但往下那一截对不上（合并把别的提交排进了中间）：同样整体替换
     const interleaved: CommitPage = {
       head: sha(300),
       commits: [commit(300), commit(100), commit(55)],
@@ -232,7 +228,6 @@ describe('HistoryList 组件', () => {
     historyList.value = mergeFirstPage(null, page(100, 100, 1, true));
     render(<HistoryList />, container);
     const row = container.querySelector('[aria-expanded]') as HTMLElement;
-    // 拆成两个平级 flex 子项时两段按底边对齐——页面上只是「看着没对齐」，所以钉结构
     const label = row.querySelector('.truncate') as HTMLElement;
     expect(label.textContent).toBe('commit 100Ann');
     expect(label.lastElementChild?.textContent).toBe('Ann');
@@ -257,10 +252,8 @@ describe('HistoryList 组件', () => {
   });
 
   describe('滚到底自动翻页', () => {
-    /** happy-dom 的 IntersectionObserver 从不回调：换成一个记下回调、由用例手动触发的桩。 */
     let observers: { callback: IntersectionObserverCallback; disconnected: boolean }[];
     const live = () => observers.filter((o) => !o.disconnected);
-    /** 哨兵的观察者挂在 effect 里，effect 要等一拍才跑。 */
     const mounted = () => waitFor(() => expect(live()).toHaveLength(1));
     const intersect = (visible = true) => {
       for (const o of live()) {
@@ -302,8 +295,6 @@ describe('HistoryList 组件', () => {
       await waitFor(() => expect(historyList.value?.commits).toHaveLength(52));
       expect(query(calls[0] as string).get('head')).toBe(sha(100));
       expect(query(calls[0] as string).get('skip')).toBe('50');
-      // 旧观察者已断开，新换上的那个报一次初始状态
-      // 等的是「第二个出现」：只等「活着的恰好一个」时，旧的那个在新 effect 跑之前就满足它
       await waitFor(() => expect(observers).toHaveLength(2));
       expect(live()).toHaveLength(1);
       intersect();
@@ -318,11 +309,9 @@ describe('HistoryList 组件', () => {
       render(<HistoryList />, container);
       await mounted();
       const button = container.querySelector('li:last-child > button');
-      // amend 之后换上来的新第一页：锚点换了，条数还是 50
       historyList.value = mergeFirstPage(historyList.value, page(300, 300, 50, true));
       await waitFor(() => expect(observers).toHaveLength(2));
       expect(live()).toHaveLength(1);
-      // 同一个元素：重挂会把键盘焦点丢回 body
       expect(container.querySelector('li:last-child > button')).toBe(button);
     });
 
@@ -375,7 +364,6 @@ describe('HistoryList 组件', () => {
     });
 
     test('断线时只写 Disconnected，不邀请人点重试', async () => {
-      // 重试必然失败；原因由错误条讲一次
       historyList.value = mergeFirstPage(null, page(100, 100, 50, true));
       stubFetchFailure();
       disconnect();
@@ -395,13 +383,11 @@ describe('HistoryList 组件', () => {
     const row = container.querySelector('[aria-expanded]') as HTMLElement;
     const copy = actionOf(row, 'Copy commit hash');
     expect(copy).not.toBeNull();
-    // 提交行没有状态记号：按钮贴行的右内边距
     expectEdgeAnchored(row);
 
     copy?.click();
     expect(writeText).toHaveBeenCalledWith(sha(100));
     await waitFor(() => expect(actionOf(row, 'Copied')).not.toBeNull());
-    // 按钮是行按钮的兄弟：点它不经过行按钮，既不展开也不去取详情
     expect(row.getAttribute('aria-expanded')).toBe('false');
     expect(calls).toEqual([]);
   });
@@ -412,7 +398,6 @@ describe('HistoryList 组件', () => {
     render(<HistoryList />, container);
     (container.querySelector('[aria-expanded]') as HTMLElement).click();
     await waitFor(() => expect(container.textContent).toContain('Shallow clone'));
-    // 占位与目录树同一副行骨架
     expectPlaceholderRow(container, 'Shallow clone — parent not available');
   });
 
@@ -433,7 +418,6 @@ describe('HistoryList 组件', () => {
     (container.querySelector('[aria-expanded]') as HTMLElement).click();
     await waitFor(() => expect(container.textContent).toContain('b.ts'));
     expect(container.textContent).toContain('← src/a.ts');
-    // 不画 Open file：那枚开的是工作区此刻的全文，与这一行说的那一版不是同一份
     expect(container.querySelector('[aria-label="Open file"]')).toBeNull();
 
     const fileRow = container.querySelector('[title="src/b.ts"]') as HTMLElement;
@@ -513,7 +497,6 @@ describe('展开后的树版式', () => {
 
   test('详情还没到时的占位与树的根层同一层、同画引导线；平铺版式不画', async () => {
     historyList.value = mergeFirstPage(null, page(100, 100, 1, false));
-    // 详情永远在途，占位一直是 Loading…
     vi.stubGlobal(
       'fetch',
       vi.fn(() => new Promise(() => {})),
@@ -543,7 +526,6 @@ describe('同一时刻只有一次在途', () => {
     let head = 1;
     const calls = stubJsonBy(() => ({ payload: page(head, head, 1, false) }));
     const first = refreshHistory();
-    // 在途期间 HEAD 挪了、又来了三个 SSE：在途那一次是挪动之前发的，搭车不等于拿到了答案
     head = 2;
     expect(refreshHistory()).toBe(first);
     refreshHistory();
@@ -551,7 +533,6 @@ describe('同一时刻只有一次在途', () => {
     await first;
     expect(calls.filter((url) => url.startsWith('/api/commits'))).toHaveLength(2);
     expect(historyList.value?.head).toBe(sha(2));
-    // 都落定之后再刷新照常发
     await refreshHistory();
     expect(calls.filter((url) => url.startsWith('/api/commits'))).toHaveLength(3);
   });
@@ -662,7 +643,6 @@ describe('commit tab 的两个补丁开关', () => {
     selectCommitFile(sha(1), { path: 'a.ts', status: 'M' });
     await waitFor(() => expect(stateOf()?.status).toBe('ready'));
 
-    // 下一趟挂住不回：看「在取」那一段
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
@@ -676,7 +656,6 @@ describe('commit tab 的两个补丁开关', () => {
     toggleIgnoreWhitespace();
     await waitFor(() => expect(diffCalls(calls)).toHaveLength(2));
     expect(query(diffCalls(calls)[1] as string).get('ignoreWhitespace')).toBe('1');
-    // 不回退 loading：回退会把表格连同展开状态一起卸掉
     expect(stateOf()).toMatchObject({ status: 'ready', pending: { ignoreWhitespace: true } });
 
     activateEditor(key);
@@ -690,7 +669,6 @@ describe('commit tab 的两个补丁开关', () => {
       }),
     );
     expect(stateOf()).not.toHaveProperty('pending');
-    // 落地之后这一档与此刻一致：再切回来也不取
     activateEditor(key);
     expect(diffCalls(calls)).toHaveLength(2);
   });
@@ -705,9 +683,7 @@ describe('commit tab 的两个补丁开关', () => {
     expect(query(diffCalls(calls)[1] as string).get('fullContext')).toBe('1');
     await waitFor(() => expect(contextOf(findEditor(key))).toBe('unavailable'));
 
-    // 手上那份记成 3 行那一档：后端退回的正是它，再取一趟只会拿到逐字相同的补丁
     expect(stateOf()).toMatchObject({ options: { fullContext: false } });
-    // unavailable 之后再点什么都不做；切回来也不再取
     expandContext(key);
     activateEditor(key);
     expect(stateOf()?.status).toBe('ready');
@@ -719,7 +695,6 @@ describe('refresh 对 History 那一半', () => {
   const state = repo();
 
   test('commit tab 不收编、不重取——工作区变了与它无关', async () => {
-    // 提交列表不在这条的射程里：折起分区，`refresh` 就只剩 `/api/state` 一趟
     hideHistory();
     openCommitEditor(sha(1), 'a.ts', undefined, true);
     commitDiffStates.value = new Map([
@@ -746,7 +721,6 @@ describe('refresh 对 History 那一半', () => {
     const commitsCalls = () => calls.filter((url) => url.startsWith('/api/commits')).length;
     await refresh();
     expect(commitsCalls()).toBe(0);
-    // 回到 `Changes` 档但分区折着：同样看不见
     activeTab.value = 'changes';
     historyCollapsed.value = true;
     await refresh();
@@ -755,7 +729,6 @@ describe('refresh 对 History 那一半', () => {
     historyCollapsed.value = false;
     await refresh();
     expect(commitsCalls()).toBe(1);
-    // 工作区改动推来的 SSE：HEAD 没挪，不起 `git log`
     await refresh();
     await refresh();
     expect(commitsCalls()).toBe(1);
@@ -789,7 +762,6 @@ describe('refresh 对 History 那一半', () => {
 test('relativeTime：一分钟以内是 now，其余取最大的那一档', () => {
   const now = 1_700_000_000_000;
   expect(relativeTime(now / 1000 - 30, now)).toBe('now');
-  // 时钟漂移：未来的时间不说「in 10 minutes」
   expect(relativeTime(now / 1000 + 600, now)).toBe('now');
   expect(relativeTime(now / 1000 - 3 * 3600, now)).toBe('3 hours ago');
   expect(relativeTime(now / 1000 - 24 * 3600, now)).toBe('yesterday');
@@ -813,7 +785,6 @@ describe('ref 徽标', () => {
     expect(badges.get(sha(100))).toEqual([head('main')]);
     expect(badges.get(sha(98))).toEqual([up('remote', 'origin/main')]);
     expect(refBadges('main', sha(100), null, []).get(sha(100))).toEqual([head('main')]);
-    // 上游是本地分支时 kind 也是 local，靠角色认出它是上游（只画图标的是它）
     expect(
       refBadges('main', sha(100), ref('local', 'base', { sha: sha(95) }), []).get(sha(95)),
     ).toEqual([up('local', 'base')]);
@@ -850,10 +821,8 @@ describe('ref 徽标', () => {
 
   test('与当前分支、上游同名的那条不再进合成那枚——按名字认，refs 里的 sha 可能已经过时', () => {
     const refs = [
-      // HEAD 已经挪到 100，refs 还是 HEAD 在 99 时取的
       ref('local', 'main', { sha: sha(99) }),
       remote(98),
-      // 名字相同、种类不同的不算：同名标签照样画
       ref('tag', 'main', { sha: sha(99) }),
     ];
     const badges = refBadges('main', sha(100), remote(98), refs);
@@ -863,7 +832,6 @@ describe('ref 徽标', () => {
   });
 
   test('按 git 解析缩写 refname 的次序找上游：名字有歧义时 git 带的前缀照样对得上；标签不算', () => {
-    // 实测 2.54：有个标签也叫 `main` → `heads/main`；有个本地分支也叫 `origin/main` → `remotes/origin/main`
     const refs = [
       ref('tag', 'main', { sha: sha(97) }),
       ref('local', 'main', { sha: sha(99) }),
@@ -874,7 +842,6 @@ describe('ref 徽标', () => {
     expect(findUpstream(refs, 'remotes/origin/main')?.sha).toBe(sha(98));
     expect(findUpstream(refs, 'refs/remotes/origin/main')?.sha).toBe(sha(98));
     expect(findUpstream(refs, 'refs/heads/origin/main')?.sha).toBe(sha(96));
-    // 没有歧义时是光名字：本地分支（上游可以是本地分支）与远程分支都认
     expect(findUpstream([ref('local', 'base', { sha: sha(95) })], 'base')?.sha).toBe(sha(95));
     expect(findUpstream([remote(98)], 'origin/main')?.sha).toBe(sha(98));
     expect(findUpstream([ref('tag', 'base')], 'base')).toBeNull();
@@ -891,8 +858,6 @@ describe('ref 徽标', () => {
     ];
     render(<HistoryList />, container);
     const rows = [...container.querySelectorAll('[aria-expanded]')] as HTMLElement[];
-    // [title, aria-label, 印出来的字]：只有当前分支那枚印名字；上游只画图标；合成那枚多于一条时印条数，
-    // 名字在 title 里一行一个
     const badges = (row: HTMLElement) =>
       [...row.querySelectorAll(':scope > [role="img"]')].map((el) => [
         el.getAttribute('title'),
@@ -909,7 +874,6 @@ describe('ref 徽标', () => {
     ]);
     const label = rows[0]?.querySelector('.truncate') as HTMLElement;
     expect(label.textContent).toBe('commit 100Ann');
-    // 少了 grow 时徽标紧跟主题，各行横向位置随主题长短乱跳
     expect(label.classList.contains('grow')).toBe(true);
     repoState.value = null;
   });
@@ -921,7 +885,6 @@ describe('ref 徽标', () => {
     repoState.value = repo({
       branch: tracking({ upstream: { name: 'origin/dev', ahead: 1, behind: 0 } }),
     });
-    // origin/main 不再是上游：退回成合成的那枚，而不是继续顶着上游的角色
     expect(badgesBySha.value.get(sha(98))).toEqual([group('remote', 'origin/main')]);
     repoState.value = null;
   });
@@ -1051,7 +1014,6 @@ describe('ref 徽标', () => {
     });
 
     test('被后一次顶掉、而后一次失败了：仍按失败算，下一次判即重试', async () => {
-      // 第一次挂着不回，第二次（分支状态变了）失败——第一次回来时已经过期，什么都不改
       let release: () => void = () => {};
       let first = true;
       vi.stubGlobal(
@@ -1077,7 +1039,6 @@ describe('ref 徽标', () => {
       release();
       await pending;
       expect(graphRefs.value).toBeNull();
-      // 分支状态与失败那次相同，照样重取
       await ensureGraphRefs(repo({ branch: tracking({ oid: sha(101) }) }));
       expect(refsCalls()).toBe(3);
     });
@@ -1140,7 +1101,6 @@ describe('incoming 段', () => {
       expect(incomingList.value?.commits.map((c) => c.sha)).toEqual([sha(200), sha(199)]);
       await refresh();
       expect(incomingCalls()).toHaveLength(1);
-      // fetch 之后上游多了一条：behind 变了 → refs 重取 → 上游 sha 变了
       behind = 3;
       upstreamSha = 201;
       await refresh();
@@ -1220,7 +1180,6 @@ describe('incoming 段', () => {
         }),
       );
       await ensureGraphRefs(repo({ branch: behindBy(0) }));
-      // behind 变了：refs 重取并卡在途中，此刻手里那份还是 fetch 之前的
       const pending = ensureGraphRefs(repo({ branch: behindBy(3) }));
       await ensureIncoming(repo({ branch: behindBy(3) }));
       expect(asked.filter((url) => url.startsWith('/api/commits/incoming'))).toHaveLength(0);

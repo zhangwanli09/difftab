@@ -1,6 +1,3 @@
-// 侧栏 `Search` 档，照 VS Code Search 视图：顶上一个输入框带两枚切换钮，下面按文件分组列命中的行。
-// 状态在 `state/search.ts`；搜什么、怎么截、命中区间怎么算都在后端（`server/git/search.ts`）。
-
 import { useComputed } from '@preact/signals';
 import { CaseSensitive, WholeWord } from 'lucide-preact';
 import type { ComponentChildren } from 'preact';
@@ -42,8 +39,6 @@ const MATCH_ROW_CLASS = `${ROW_BASE} items-baseline`;
 function SearchBox() {
   const input = useRef<HTMLInputElement>(null);
   const request = searchFocusRequest.value;
-  // 切进这一档就聚焦（照 VS Code 打开 Search 视图）；`⌘⇧F` 每按一次再聚焦一次并全选——已经在这一档
-  // 时它是「我要换个词搜」
   useEffect(() => {
     input.current?.focus();
     if (request > 0) input.current?.select();
@@ -61,7 +56,6 @@ function SearchBox() {
           autocomplete="off"
           value={searchQuery.value}
           onInput={(event) => setSearchQuery(event.currentTarget.value)}
-          // Enter 不等防抖，立即搜
           onKeyDown={(event) => {
             if (event.key === 'Enter') void runSearch();
           }}
@@ -86,14 +80,12 @@ function SearchBox() {
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 
-/** 汇总行：结果数、`No results`、截断提示、在取、出错。有旧结果时在取也先留着旧的那句。 */
 function Summary() {
   if (searchQuery.value === '') return null;
   const error = searchError.value;
   const result = searchResult.value;
   let text: ComponentChildren;
   if (error !== null) {
-    // 引导句与原因各占一行（原因的来处不止一个，大小写与句点各成一派）
     text = (
       <>
         Could not search
@@ -121,7 +113,6 @@ function Summary() {
   );
 }
 
-/** 预览文本按 `ranges` 切成普通段与高亮段；区间由后端给，这里只切不找。 */
 function highlight(match: SearchMatch): ComponentChildren {
   const parts: ComponentChildren[] = [];
   let at = 0;
@@ -138,10 +129,6 @@ function highlight(match: SearchMatch): ComponentChildren {
   return parts;
 }
 
-/**
- * 一条命中行：缩进一层，单击预览打开文件并跳到那一行，双击固定（同其余列表）。打开的是 file tab
- * 而不是 diff：搜到的是工作区此刻的全文，那一行在 diff 里未必出现。行号不上行，进 `title`。
- */
 function MatchRow({ path, match }: { path: string; match: SearchMatch }) {
   return (
     <TreeRow
@@ -158,12 +145,6 @@ function MatchRow({ path, match }: { path: string; match: SearchMatch }) {
   );
 }
 
-/**
- * 一个文件的那一组：文件行（展开三角 + 文件名 + 目录 + 命中数，悬停露出 `Copy path`）与它底下的命中
- * 行。点文件行只折叠 / 展开，不开文件。选中态同按 `activeEditorPath`，包成 computed 的理由同变更列表。
- * **命中数排在行按钮里、`ml-auto` 靠右，不走 `badge`**：行内动作的外壳按 `badge` 锚在一格定宽的状态位
- * 左侧，而三位数的计数比那一格宽，会被按钮压住；排在行按钮里时悬停露出的占位把它往左挤开。
- */
 function FileGroup({ file }: { file: SearchFile }) {
   const collapsed = collapsedResults.value.has(file.path);
   const { dir, name } = splitForDisplay(file.path);
@@ -201,14 +182,11 @@ function FileGroup({ file }: { file: SearchFile }) {
 }
 
 export function SearchView() {
-  // **只读结果、不读查询**：读了查询这一层就订阅每一次按键，结果区最多 2,000 行跟着每个字重画一遍，
-  // 而结果在防抖之后才变。清空输入时 `runSearch` 已同步把结果置成 `null`
   const result = searchResult.value;
   return (
     <div class="flex h-full flex-col">
       <SearchBox />
       <Summary />
-      {/* 结果独自滚：输入框与汇总行钉在上面，滚到几百行之后照样能改查询 */}
       <div class="min-h-0 flex-1 overflow-auto">
         {result !== null && (
           <ul aria-label="Search results">

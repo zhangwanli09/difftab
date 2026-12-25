@@ -1,6 +1,3 @@
-// 工作区改动视图（`changes` tab）：键与模型、段的次序、按「对着哪份 state 取的」重取、在途不重发、SSE
-// 后剪掉消失的段且不关 tab、按视口懒取、标签栏。fetch 一律打桩，断言请求的 query。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { DiffPayload, FileEntry } from '../../../src/server/shared/protocol';
@@ -39,7 +36,6 @@ const a = file({ path: 'src/a.ts', unstaged: 'M' });
 const b = file({ path: 'src/b.ts', oldPath: 'src/old-b.ts', staged: 'R' });
 const c = file({ path: 'docs/c.md', kind: 'untracked', unstaged: '?' });
 
-/** 换上一份新 state（新对象，即一次 SSE 之后的样子）。 */
 const snapshot = (files: FileEntry[]) => {
   repoState.value = repo({ files: files.map((f) => ({ ...f })) });
 };
@@ -112,7 +108,6 @@ describe('ensureChangesSegment', () => {
     snapshot([a, b]);
     ensureChangesSegment('src/b.ts');
     expect(diffCalls(calls)).toHaveLength(2);
-    // 重取期间留着旧的那份，不回退 loading
     expect(changesStates.value.get('src/b.ts')).toMatchObject({ status: 'ready' });
   });
 
@@ -139,7 +134,6 @@ describe('ensureChangesSegment', () => {
     pending[0]?.(new Response(JSON.stringify(TEXT)));
     await waitFor(() => expect(changesStates.value.get('src/a.ts')?.status).toBe('ready'));
     await new Promise((resolve) => setTimeout(resolve, 0));
-    // 落地那一刻没有可见性可问：store 不自己补发，只把过期的信号交给视图
     expect(calls).toHaveLength(1);
     expect(changesOutdated('src/a.ts')).toBe(true);
     ensureChangesSegment('src/a.ts');
@@ -201,7 +195,6 @@ describe('SSE 之后', () => {
 });
 
 describe('WorktreeChangesView', () => {
-  /** happy-dom 的 IntersectionObserver 从不回调：桩记下被观察的元素，由用例手动触发。 */
   let observers: { callback: IntersectionObserverCallback; targets: Element[] }[];
   const intersect = (el: Element, visible = true) => {
     for (const o of observers) {
@@ -262,12 +255,10 @@ describe('WorktreeChangesView', () => {
     await waitFor(() => expect(changesStates.value.get('src/a.ts')?.status).toBe('ready'));
     expect(diffCalls(calls).map((url) => query(url).get('path'))).toEqual(['src/a.ts']);
 
-    // 一次 SSE：可见的那段重取，看不见的那段不动
     snapshot([a, c]);
     await waitFor(() => expect(diffCalls(calls)).toHaveLength(2));
     expect(query(diffCalls(calls)[1] as string).get('path')).toBe('src/a.ts');
 
-    // 不可见的段进了视口才取；可见的段在同一份 state 下离开再回来不再取
     intersect(sections()[0] as Element);
     await waitFor(() => expect(diffCalls(calls)).toHaveLength(3));
     intersect(sections()[1] as Element, false);
@@ -300,7 +291,6 @@ describe('WorktreeChangesView', () => {
     intersect(sections()[1] as Element);
     await waitFor(() => expect(fetched).toHaveLength(2));
 
-    // 两段都在途时来一次 SSE；c 那段随后滚出视口
     snapshot([a, c]);
     intersect(sections()[0] as Element, false);
     settle('src/a.ts');

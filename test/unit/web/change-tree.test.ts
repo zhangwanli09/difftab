@@ -1,9 +1,3 @@
-// 变更列表树视图的建树与折叠态。
-//
-// 钉的是三条「不报错、只是不对」：单子目录链要合并成一个节点（不合并时 320px 里三层缩进只为放
-// 一个文件）、有文件的目录不能合并（合并后那几个文件看起来属于更深的那层）、折叠键带分组 id
-// （不带时折 Staged Changes 里的 `src` 连 Changes 里的一起没了）。
-
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FileEntry } from '../../../src/server/shared/protocol';
 import {
@@ -19,7 +13,6 @@ import { resetChangeTree } from './helpers';
 
 const file = (path: string): FileEntry => ({ kind: 'tracked', staged: 'M', unstaged: '.', path });
 
-/** 一棵树压成 `name` 的缩进文本，断言时一眼能对形状。 */
 function outline(nodes: readonly ChangeNode<FileEntry>[], depth = 0): string[] {
   return nodes.flatMap((node) =>
     node.kind === 'directory'

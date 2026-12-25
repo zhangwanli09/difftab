@@ -1,9 +1,3 @@
-// 拉起浏览器的单点断言（「唯一的非 git 子进程豁免」）。
-//
-// fake git wrapper 劫持不到这一处调用，所以它必须在这里单独被钉住：
-// 命令来自固定映射、参数只有 URL 一项。「产品代码里只有这一处非 git 子进程」
-// 那一半在 test/smoke/readonly.test.js 里做静态断言。
-
 import { describe, expect, test } from 'vitest';
 import { browserCommand, browserDisabled } from '../../../src/server/cli/browser.ts';
 
@@ -15,7 +9,6 @@ describe('browserCommand', () => {
     expect(browserCommand('linux', URL_)).toEqual({ command: 'xdg-open', args: [URL_] });
     expect(browserCommand('win32', URL_)).toEqual({
       command: 'cmd',
-      // 空串是 `start` 的窗口标题占位：少了它 URL 会被当成标题吞掉，浏览器根本不开（只在 Windows）
       args: ['/c', 'start', '', URL_],
     });
   });

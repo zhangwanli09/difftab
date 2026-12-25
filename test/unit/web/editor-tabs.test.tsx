@@ -1,12 +1,3 @@
-// 右侧面板顶上那条编辑器标签栏。
-//
-// 钉的都是「不报错、只是不对」：关闭按钮是 tab 按钮的兄弟而不是孩子（套在里面时点 × 会顺带激活、
-// 快速双击 × 会把滑到指针底下的邻居固定住，且读屏看不见它）；预览 tab 斜体、固定之后转正；同一
-// 路径的 diff 与全文是两个 tab、图标是它们之间唯一的视觉差别；关闭按钮只在活动 tab 上常显；
-// 复制全文那枚只在全文正文就绪时出现、站在 tablist 之外；版式切换那枚只在 diff / commit 的文本补丁
-// 就绪时出现；目录只在撞名时画最短可区分的尾段；名字与文件树同色、commit tab 不染。
-// happy-dom 没有排版引擎，横向滚、截断与透明度只能钉类名。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DiffPayload, FilePayload } from '../../../src/server/shared/protocol';
@@ -50,41 +41,33 @@ import {
 let container: HTMLElement;
 let calls: string[];
 
-/** tab 按钮（`role="tab"`），按显示顺序。 */
 const tabs = () => [...container.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
 const tabByTitle = (title: string): HTMLButtonElement => {
   const found = tabs().find((tab) => tab.title === title);
   if (!found) throw new Error(`没有画出 ${title} 这个 tab`);
   return found;
 };
-/** tab 的外壳：tab 按钮与关闭按钮并排住在里面。 */
 const shellOf = (tab: HTMLElement) => tab.parentElement as HTMLElement;
 const closeOf = (tab: HTMLElement) =>
   shellOf(tab).querySelector('button[aria-label="Close"]') as HTMLButtonElement;
-/** 装 tab 的那一层（tablist），横向滚动的是它。 */
 const strip = () => container.querySelector('[role="tablist"]');
-/** 栏的外层：高度、分隔线归它，tablist 与动作区并排住在里面。 */
 const bar = () => strip()?.parentElement ?? null;
-/** 动作区那枚复制全文；静止与刚复制完两种名字都认。 */
 const copyButton = () =>
   container.querySelector<HTMLButtonElement>(
     'button[aria-label="Copy file contents"], button[aria-label="Copied"]',
   );
 
-/** 动作区那枚版式切换；两种目标版式的名字都认。 */
 const formatButton = () =>
   container.querySelector<HTMLButtonElement>(
     'button[aria-label="View inline"], button[aria-label="View side by side"]',
   );
 
-/** `Preview` 所在那一排动作按钮，自左向右；一次比全排，顺序、齐不齐、谁在末尾一起断言。 */
 const actionRow = () => [
   ...(container.querySelector('button[aria-label="Preview"]')?.parentElement?.children ?? []),
 ];
 
 const mouse = (type: string, button = 0) => new MouseEvent(type, { bubbles: true, button });
 
-/** signals 驱动的重画是微任务；断言 DOM 之前同步重画一次，省掉每处都 await。 */
 const flush = () => render(<EditorTabs group={activeGroup.value} />, container);
 const open = (...args: Parameters<typeof openEditor>) => {
   openEditor(...args);
@@ -212,14 +195,12 @@ describe('EditorTabs', () => {
     closeOf(tabByTitle('src/a.ts')).click();
     expect(editors.value.map((editor) => editor.path)).toEqual(['src/b.ts']);
     expect(activeEditorKey.value).toBe('diff:src/b.ts');
-    // 一个请求都没发：没激活过 a.ts，b.ts 也没换人
     expect(calls).toEqual([]);
   });
 
   it('双击关闭按钮不会把邻居固定住', () => {
     pinned('diff', 'src/a.ts');
     open('diff', 'src/b.ts');
-    // 第一下 click 把 a.ts 关掉，后面两个事件落在滑过来的 b.ts 的 × 上——它不在 tab 按钮里
     closeOf(tabByTitle('src/a.ts')).click();
     flush();
     expect(tabs()).toHaveLength(1);
@@ -241,15 +222,12 @@ describe('EditorTabs', () => {
     pinned('diff', 'src/a.ts');
     pinned('diff', 'src/b.ts');
     const wrapperOf = (title: string) => closeOf(tabByTitle(title)).parentElement;
-    // 非活动：默认透明，悬停 / 焦点在 tab 内时显示——happy-dom 没有 :hover，能钉的只有类名
     for (const cls of ['opacity-0', 'group-hover:opacity-100', 'group-focus-within:opacity-100']) {
       expect(wrapperOf('src/a.ts')?.classList.contains(cls)).toBe(true);
     }
     expect(shellOf(tabByTitle('src/a.ts')).classList.contains('group')).toBe(true);
-    // 活动：常显，且按钮仍在 DOM 里（不是不渲染）
     expect(wrapperOf('src/b.ts')?.classList.contains('opacity-0')).toBe(false);
     expect(closeOf(tabByTitle('src/b.ts'))).not.toBeNull();
-    // 切过去之后两边对调
     tabByTitle('src/a.ts').click();
     flush();
     expect(wrapperOf('src/a.ts')?.classList.contains('opacity-0')).toBe(false);
@@ -257,19 +235,16 @@ describe('EditorTabs', () => {
   });
 
   it('活动 tab 自己滚进视野——溢出之后新开的那个在屏幕外，栏上看不出变化', async () => {
-    // effect 在提交之后才跑，每一步都得等一拍
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     pinned('diff', 'src/a.ts');
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
     expect(scrolled.mock.instances[0]).toBe(shellOf(tabByTitle('src/a.ts')));
-    // 已经在视野里就一个像素都不动：交给 nearest，不用 start / center
     expect(scrolled.mock.calls[0]?.[0]).toMatchObject({ inline: 'nearest' });
 
     pinned('diff', 'src/b.ts');
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
     expect(scrolled.mock.instances[1]).toBe(shellOf(tabByTitle('src/b.ts')));
 
-    // 切回去：a.ts 再滚一次，b.ts 变成非活动不滚
     tabByTitle('src/a.ts').click();
     flush();
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(3));
@@ -278,9 +253,7 @@ describe('EditorTabs', () => {
 
   it('tablist 横向滚但不画滚动条、tab 不压扁——happy-dom 里只能钉类名', () => {
     pinned('diff', 'src/a.ts');
-    // 栏高与顶栏相等那条在 app.test.tsx 里钉，这里不重复钉一个字面量
     expect(bar()?.classList.contains('shrink-0')).toBe(true);
-    // `min-w-0 flex-1`：tablist 吃掉动作区以外的宽度、溢出时自己滚，不把动作区挤出栏外
     for (const cls of ['min-w-0', 'flex-1', 'overflow-x-auto', 'scrollbar-none']) {
       expect(strip()?.classList.contains(cls)).toBe(true);
     }
@@ -289,7 +262,6 @@ describe('EditorTabs', () => {
 
   it('分隔线是外层的 divider-b，tab 不 -mb-px——tablist 是滚动容器，伸进 border 带的那 1px 会被裁掉', () => {
     pinned('diff', 'src/a.ts');
-    // 按教科书写法「修回去」（栏 border-b + tab -mb-px）时下划线看不见，还多出 1px 纵向可滚溢出
     expect(bar()?.classList.contains('divider-b')).toBe(true);
     expect(bar()?.classList.contains('border-b')).toBe(false);
     expect(strip()?.classList.contains('border-b')).toBe(false);
@@ -299,13 +271,7 @@ describe('EditorTabs', () => {
   });
 });
 
-/**
- * 栏右端的 `Copy file contents`：全文 tab 的正文就绪时才有，复制的是缓存里的原文。它是 tablist
- * 的兄弟——躺进去时读屏把它报成又一个 tab，且会随 tab 横向滚走。
- */
 describe('Copy file contents', () => {
-  // 动作区自己订阅缓存，缓存一变它是 signals 调度的异步重画——根上那次同步 `flush()` 不
-  // 带它，断言前得等一拍
   const ready = (path: string, payload: FilePayload) =>
     setFileState(path, { status: 'ready', payload });
   const labelOf = () => copyButton()?.getAttribute('aria-label') ?? null;
@@ -316,7 +282,6 @@ describe('Copy file contents', () => {
     pinned('file', 'src/a.ts');
     expect(copyButton()).toBeNull();
 
-    // 原文带末尾换行、带要转义的字符：写进剪贴板的是它本身，不是 hljs 的 HTML，也没有行号
     const content = 'const a = 1 < 2;\n';
     ready('src/a.ts', { kind: 'text', content });
     await waitFor(() => expect(labelOf()).toBe('Copy file contents'));
@@ -326,7 +291,6 @@ describe('Copy file contents', () => {
 
     button?.click();
     expect(writeText).toHaveBeenCalledWith(content);
-    // 反馈等 writeText 的 promise 落定才画
     await vi.advanceTimersByTimeAsync(0);
     expect(labelOf()).toBe('Copied');
     await vi.advanceTimersByTimeAsync(1500);
@@ -343,7 +307,6 @@ describe('Copy file contents', () => {
       { status: 'ready', payload: { kind: 'symlink', target: 'b.ts' } },
       { status: 'ready', payload: { kind: 'too-large', size: 6_000_000, reason: 'size' } },
     ];
-    // 每一档都从「按钮在」起步：只断言 null 的话，一次没发生的重画也是绿的
     for (const state of noText) {
       ready('src/a.ts', { kind: 'text', content: 'x\n' });
       await waitFor(() => expect(copyButton()).not.toBeNull());
@@ -392,7 +355,6 @@ describe('Copy file contents', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(labelOf()).toBe('Copied');
 
-    // 1.5s 远没到：此刻换回 `Copy file contents` 只能是按键重挂，不是计时器到点
     focusEditor(editorKey('file', 'src/b.ts'));
     await waitFor(() => expect(labelOf()).toBe('Copy file contents'));
   });
@@ -405,7 +367,6 @@ describe('版式切换', () => {
     patch: 'diff --git a/src/a.ts b/src/a.ts\n',
     full: false,
   };
-  /** 一份就绪的补丁状态（只造值、不写缓存，写由 `setDiffState` / `setCommitDiffState` 做）。 */
   const readyDiff = (payload: DiffPayload): DiffRequestState => ({
     status: 'ready',
     rename: null,
@@ -423,7 +384,6 @@ describe('版式切换', () => {
     const button = formatButton();
     expect(strip()?.contains(button ?? null)).toBe(false);
     expect(bar()?.contains(button ?? null)).toBe(true);
-    // diff tab 上没有复制全文
     expect(copyButton()).toBeNull();
 
     button?.click();
@@ -454,7 +414,6 @@ describe('版式切换', () => {
       readyDiff({ kind: 'image', old: null, new: null }),
       readyDiff({ kind: 'too-large', size: 6_000_000, reason: 'size' }),
     ];
-    // 每一档都从「按钮在」起步，理由同复制全文那条
     for (const state of noPatch) {
       setDiffState('src/a.ts', readyDiff(PATCH));
       await waitFor(() => expect(formatButton()).not.toBeNull());
@@ -462,7 +421,6 @@ describe('版式切换', () => {
       await waitFor(() => expect(formatButton()).toBeNull());
     }
 
-    // 同一路径的补丁就在缓存里，切到全文 tab 也不画
     setDiffState('src/a.ts', readyDiff(PATCH));
     await waitFor(() => expect(formatButton()).not.toBeNull());
     pinned('file', 'src/a.ts');
@@ -493,7 +451,6 @@ describe('自动换行', () => {
     await waitFor(() => expect(toggle()).not.toBeNull());
     expect(toggle()?.nextElementSibling).toBe(copyButton());
 
-    // 预览开着时面板上是图，没有正文可折；复制照留
     ready('src/a.ts', { kind: 'text', content: '<svg/>', preview: { size: 6, version: 'v1' } });
     await waitFor(() => expect(toggle()).toBeNull());
     expect(copyButton()).not.toBeNull();
@@ -546,7 +503,6 @@ describe('忽略空白', () => {
     await waitFor(() => expect(toggle()).not.toBeNull());
     expect(toggle()?.nextElementSibling).toBe(formatButton());
 
-    // 版式按钮照画，忽略空白不画：全新增的文件没有旧侧可比
     setDiffState('src/a.ts', readyDiff({ kind: 'untracked-text', patch: PATCH.patch }));
     await waitFor(() => expect(toggle()).toBeNull());
     expect(formatButton()).not.toBeNull();
@@ -557,7 +513,6 @@ describe('忽略空白', () => {
   });
 
   it('是一枚带按下态的开关，文案恒定；点一下翻全局开关并只重取活动 tab', async () => {
-    // 重取回来的仍是一份 git 补丁：桩缺省回的 binary 会让按钮随之消失
     calls = stubJson(PATCH);
     pinned('diff', 'src/a.ts');
     setDiffState('src/a.ts', readyDiff(PATCH));
@@ -577,7 +532,6 @@ describe('忽略空白', () => {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     pinned('diff', 'src/a.ts');
     setDiffState('src/a.ts', readyDiff({ kind: 'untracked-text', patch: PATCH.patch }));
-    // 打开一次、版式按钮挤进来一次
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
 
     setDiffState('src/a.ts', readyDiff(PATCH));
@@ -606,7 +560,6 @@ describe('SVG 预览', () => {
     container.querySelector<HTMLButtonElement>('button[aria-label="Hide whitespace changes"]');
 
   it('判据只认 payload 上的 preview：diff、commit、file 三种 tab 都画，排在最右', async () => {
-    // 关着预览起步：开着时 diff tab 上没有忽略空白那一枚，排序就无从断言
     svgPreview.value = false;
     pinned('diff', 'logo.svg');
     setDiffState(
@@ -629,7 +582,6 @@ describe('SVG 预览', () => {
       status: 'ready',
       payload: { kind: 'text', content: '<svg/>', preview: { size: 6, version: 'v1' } },
     });
-    // 开关此刻关着、按文本画：自动换行、复制、预览自左向右
     const wrap = () => container.querySelector('button[aria-label="Word Wrap"]');
     await waitFor(() => expect(actionRow()).toEqual([wrap(), copyButton(), toggle()]));
     setFileState('logo.svg', { status: 'ready', payload: { kind: 'text', content: '<svg/>' } });
@@ -655,7 +607,6 @@ describe('SVG 预览', () => {
 
     toggle()?.click();
     await waitFor(() => expect(formatButton()).toBeNull());
-    // 撤掉的两枚都在它左边：按下前后它都是动作区最后一枚，位置不跳
     expect(actionRow()).toEqual([toggle()]);
   });
 
@@ -718,7 +669,6 @@ describe('Markdown 预览', () => {
     expect(markdownPreview.value).toBe(true);
     expect(svgPreview.value).toBe(true);
     await waitFor(() => expect(toggle()?.getAttribute('aria-pressed')).toBe('true'));
-    // 撤掉的自动换行在它左边：它仍是动作区最后一枚，位置不跳
     expect(actionRow()).toEqual([copyButton(), toggle()]);
 
     toggle()?.click();
@@ -798,7 +748,6 @@ describe('按 git 状态染色', () => {
     repoState.value = repo({
       files: [file({ path: 'src/a.ts', staged: 'U', unstaged: 'U', conflicted: true })],
     });
-    // tab 自己订阅 `codeByPath`，这一下是 signals 调度的异步重画，根上那次同步 `flush()` 不带它
     await waitFor(() => {
       expect(labelOf('src/a.ts').classList).toContain('text-git-conflicting');
       expect(labelOf('src/a.ts').classList).not.toContain('text-git-modified');

@@ -1,6 +1,3 @@
-// 对**真实 git 输出**跑封装层。与 status.test.ts 的分工：那边钉解析器对给定字节的行为，这边钉
-// 「git 真的会吐出那些字节」——少了这一半，把 `-z` 或 `core.quotePath=false` 删掉，单测照样全绿。
-
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,11 +21,6 @@ import {
   TRICKY_PATHS,
 } from '../../fixtures/make.mjs';
 
-/**
- * 断言这是一份带补丁的 payload，并把补丁正文取出来。`(payload as { patch: string }).patch` 是
- * **转型不是收窄**：binary / too-large 两个分支都真的会回来，那个写法会安静地给出 undefined，后
- * 面的 `toContain` 断言随之报一句与真正原因无关的话。
- */
 function patchOf(payload: DiffPayload): string {
   if (payload.kind !== 'text' && payload.kind !== 'untracked-text') {
     throw new Error(`期望的是带补丁的 payload，拿到的是 ${payload.kind}`);
@@ -36,16 +28,6 @@ function patchOf(payload: DiffPayload): string {
   return payload.patch;
 }
 
-/**
- * fixture 目录 → 一份状态。
- *
- * `readStatus` 收的是整个 `RepoInfo` 而不是一个路径：进行中的多步操作只能从 **git 目录**读，而
- * 它与工作区根在 linked worktree / submodule 下差得很远。于是每条用例走的都是「定位 → 读状态」
- * 这条完整的链，与产品里的顺序一致。
- *
- * 定位结果按目录记一次：`locateRepo` 每次要起两个 git 进程，而**产品里也正是定位一次之后一直
- * 用**，所以这不是为了测试省事而偏离真实用法。直接断言 `locateRepo` 本身的那几条不走这里。
- */
 const located = new Map<string, Promise<RepoInfo>>();
 const statusOf = (dir: string) => {
   const info = located.get(dir) ?? locateRepo(dir);
@@ -70,7 +52,6 @@ describe('路径转义（不出现 \\351\\234\\200 这类残留）', () => {
     const { files } = await statusOf(repos.unicodePaths);
     const paths = files.map((f) => f.path);
     for (const tricky of TRICKY_PATHS) expect(paths).toContain(tricky);
-    // C 风格转义的残留长这样："docs/\351\234\200..."
     for (const path of paths) {
       expect(path).not.toMatch(/\\[0-7]{3}/);
       expect(path.startsWith('"')).toBe(false);
@@ -80,7 +61,6 @@ describe('路径转义（不出现 \\351\\234\\200 这类残留）', () => {
   test('补丁正文的头部行同样原样——`-z` 管不到这里，靠 core.quotePath=false', async () => {
     const tricky = TRICKY_PATHS[0] as string;
     const payload = await readDiff(repos.unicodePaths, { path: tricky });
-    // 已跟踪文件走的是 git 自己的补丁，不是未跟踪那条手工构造的路
     expect(payload.kind).toBe('text');
     const patch = patchOf(payload);
     expect(patch).toContain(`diff --git a/${tricky} b/${tricky}`);
@@ -95,12 +75,9 @@ describe('路径转义（不出现 \\351\\234\\200 这类残留）', () => {
 });
 
 describe('路径是字面量而不是通配模式(GIT_LITERAL_PATHSPECS)', () => {
-  // Windows 上文件名不许带 `*`，fixture 因此只在 POSIX 上放这两个样本
   const posixOnly = process.platform === 'win32' ? test.skip : test;
 
   posixOnly('名字里带 `*` 的文件只回它自己的补丁，不捎带邻居', async () => {
-    // `--` 后面的路径默认按 wildmatch 解释（已实测），于是 `docs/star*.md` 会连
-    // `docs/starlight.md` 一起匹配。症状不是报错：页面在 A 的标题下多出 B 的补丁
     const payload = await readDiff(repos.unicodePaths, { path: 'docs/star*.md' });
     const patch = patchOf(payload);
     expect(patch).toContain('docs/star*.md');
@@ -109,8 +86,6 @@ describe('路径是字面量而不是通配模式(GIT_LITERAL_PATHSPECS)', () =>
   });
 
   posixOnly('纯模式取不到任何东西——`*` 不该变成一份整仓 diff', async () => {
-    // 路径来自 URL query，是外部输入。`path=*` 在通配语义下会让 `git diff -- '*'` 回一份整仓 diff：
-    // 300+ 文件的补丁一次性发给浏览器，主线程冻上数秒到数十秒
     await expect(readDiff(repos.unicodePaths, { path: '*' })).rejects.toThrow(WorktreeError);
     await expect(readDiff(repos.unicodePaths, { path: 'docs/*' })).rejects.toThrow(WorktreeError);
   });
@@ -118,7 +93,6 @@ describe('路径是字面量而不是通配模式(GIT_LITERAL_PATHSPECS)', () =>
 
 describe('未跟踪（展开到文件粒度，不折叠成 `dir/`）', () => {
   test('整个目录未跟踪时，列表里是里面的每个文件', async () => {
-    // 这条钉的是 `-uall`：少了它 git 只报一行 `? 未跟踪目录/`，列表里就是一个点不开的目录条目
     const { files } = await statusOf(repos.unicodePaths);
     const paths = files.map((f) => f.path);
     expect(paths).toContain('未跟踪目录/a.md');
@@ -148,17 +122,12 @@ describe('重命名', () => {
     expect(both).toHaveProperty('patch', expect.stringContaining('rename from src/kept.txt'));
     expect(both).toHaveProperty('patch', expect.stringContaining('similarity index'));
 
-    // **反面证据**：少传一个路径时 git 看不到另一侧、无法配对，输出的是 new file mode
     const onlyNew = await readDiff(repos.renames, { path: 'src/kept-renamed.txt' });
     expect(onlyNew).toHaveProperty('patch', expect.stringContaining('new file mode'));
     expect(onlyNew).toHaveProperty('patch', expect.not.stringContaining('rename from'));
   });
 
   test('status 说是重命名、diff 配不上对时，行数按两条记录**合计**算', async () => {
-    // `git mv` 之后把内容全部重写、留在工作区不 add:index 里仍是纯改名，status 照报 `R100`，所
-    // 以条目带着 oldPath；而 `diff -M` 比的是 HEAD → 工作区，配不上，于是 numstat 拆成「删旧 20
-    // 行」+「增新 60,000 行」两条、**按路径排序**。取 `[0]` 的写法拿到的是那条 20 行的删除——
-    // 行数闸放行，一份 6 万行的补丁照旧发给浏览器。判据只能压在合计上
     const { files } = await statusOf(repos.renames);
     const entry = files.find((f) => f.path === 'src/unpaired-z.txt');
     expect(entry?.oldPath).toBe('src/unpaired-a.txt');
@@ -208,8 +177,6 @@ describe('删除与符号链接——决定「已跟踪 / 未跟踪」的分流�
   });
 
   test('已暂存的删除给出删除补丁——它已不在 index 里，但仍是已跟踪文件', async () => {
-    // 回归点：分流判据曾经只查 `git ls-files`，而 `git rm` 之后它对这条路径输出为空，于是文件被误
-    // 判成未跟踪、去读磁盘，以「文件不存在」告终——而它明明在上一条断言的变更列表里点得到
     const payload = await readDiff(repos.deletions, { path: 'staged-deleted.txt' });
     expect(payload.kind).toBe('text');
     expect(payload).toHaveProperty('patch', expect.stringContaining('deleted file mode'));
@@ -226,12 +193,10 @@ describe('删除与符号链接——决定「已跟踪 / 未跟踪」的分流�
     '未跟踪的符号链接按 mode 120000 + 链接目标展示，绝不吐出目标文件的内容',
     async () => {
       const { files } = await statusOf(repos.deletions);
-      // 前提：git 确实把它报成未跟踪，所以它进列表、用户点得到
       expect(files.find((f) => f.path === 'link-to-outside')?.unstaged).toBe('?');
 
       const payload = await readDiff(repos.deletions, { path: 'link-to-outside' });
       const patch = patchOf(payload);
-      // 安全断言：读磁盘那条路一旦用回跟随链接的 stat，仓库外那个文件的内容就会原样进补丁
       expect(patch).not.toContain(OUTSIDE_SECRET);
       expect(patch).toContain('new file mode 120000');
       expect(patch).toContain('outside-secret.txt');
@@ -241,9 +206,6 @@ describe('删除与符号链接——决定「已跟踪 / 未跟踪」的分流�
   test.skipIf(process.platform === 'win32')(
     '路径中间那一段是符号链接时同样取不到——`lstat` 只保护最后一段',
     async () => {
-      // 上一条钉的是「链接自己」，这一条钉的是**穿过链接**：`linkdir/secret.txt` 在字面上
-      // 老老实实待在仓库内（`resolveInRepo` 是纯字面量的），而 `readFile` 会顺着 `linkdir`
-      // 走出去，把仓库外那份内容当成一个新增文件吐回来。挡它的是 realpath 那道
       await expect(
         readDiff(repos.ignoredTree, { path: 'linkdir/secret.txt' }),
       ).rejects.toBeInstanceOf(WorktreeError);
@@ -281,15 +243,12 @@ describe('空仓库', () => {
       ref: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
       oid: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
     });
-    // 有提交的仓库照旧用 HEAD，oid 是它此刻指向的提交
     const base = await resolveDiffBase(repos.staged);
     expect(base.ref).toBe('HEAD');
     expect(base.oid).toMatch(/^[0-9a-f]{40}$/);
   });
 
   test('SHA-256 仓库取的是另一个常量，而且它真的当得了基准', async () => {
-    // 两个常量都只能实测取。**光比对常量不够**：写错一位时这条照样绿，
-    // 而症状是空仓库下 diff 全部 fatal——所以下面那半必须真的拿它取一次补丁
     const base = await resolveDiffBase(repos.sha256Empty);
     expect(base.ref).toBe('6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321');
 
@@ -310,7 +269,6 @@ describe('仓库定位', () => {
     const fromSubdir = await locateRepo(join(repos.renames, 'src'));
     const fromRoot = await locateRepo(repos.renames);
     expect(fromSubdir.root).toBe(fromRoot.root);
-    // gitDir 一律绝对路径——仓库根下 `--git-dir` 返回的是相对的 `.git`
     expect(fromRoot.gitDir).toContain('.git');
     expect(fromRoot.gitDir).not.toBe('.git');
   });
@@ -327,7 +285,6 @@ describe('仓库定位', () => {
 
 describe('diff 边界（二进制只提示、超大不预览、新文件展示为全新增）', () => {
   test('已跟踪的二进制变更只回 binary——判定来自 git 自己而不是我们探 NUL', async () => {
-    // 分工：已跟踪一律以 `--numstat` 的 `-\t-` 为准（git 自身含 .gitattributes）,NUL 探测只管未跟踪
     const payload = await readDiff(repos.diffEdges, { path: 'assets/icon.bin' });
     expect(payload).toEqual({ kind: 'binary' });
   });
@@ -338,18 +295,12 @@ describe('diff 边界（二进制只提示、超大不预览、新文件展示�
   });
 
   test('补丁超过 5MB 时按体积拒绝，补丁一个字节都不发出去', async () => {
-    // huge.txt 是「一行 6MB」:numstat 只报 1/1 行，行数阈值对它毫无作用；
-    // 而它的补丁有 12MB 上下——拦住它的只能是取补丁那次调用自己带的字节上限
     const payload = await readDiff(repos.diffEdges, { path: 'huge.txt' });
     expect(payload).toMatchObject({ kind: 'too-large', reason: 'size' });
     if (payload.kind === 'too-large') expect(payload.size).toBeGreaterThan(5 * 1024 * 1024);
   });
 
   test('超限时以 overflow 收尾，而不是 kill 自己引发的那个错误', async () => {
-    // `too-large` 那条分支全靠 `kind === 'overflow'` 认路，而掐断 git 之后到达的错误会把它盖成
-    // `exit`（实测于 windows × Node 22.0.x 档）。**这条在 POSIX 上不论有没有那道 guard 都是绿
-    // 的**——留着它是因为三个 Windows 档会真的执行到，以及它把判据压在**封装层**而不是那条端到
-    // 端用例上，坏掉时给的是「kind 不对」而不是「接口回了 500」
     const failure = await runGit(['diff', 'HEAD', '--', 'bulky.txt'], repos.diffEdges, {
       maxStdoutBytes: 1024,
     }).then(
@@ -361,18 +312,15 @@ describe('diff 边界（二进制只提示、超大不预览、新文件展示�
   });
 
   test('6MB 的文件只改一行照样看得见——卡的是补丁不是文件', async () => {
-    // 与上一条是同一道闸的两面：按「文件多大」拒绝的写法会把一份几 KB 的补丁挡掉
     const payload = await readDiff(repos.diffEdges, { path: 'bulky.txt' });
     expect(payload.kind).toBe('text');
     const patch = patchOf(payload);
     expect(patch).toContain('+3000: after');
     expect(patch).toContain('-3000: before');
-    // 补丁本身必须是小的，否则这条只是「碰巧没超」
     expect(patch.length).toBeLessThan(64 * 1024);
   });
 
   test('已跟踪的超多行文件按行数拒绝——它的体积远不到 5MB', async () => {
-    // wide.txt 约 700KB：体积那道闸放它过去，只有行数拦得住——两个 reason 因此必须都能被单独触发
     const payload = await readDiff(repos.diffEdges, { path: 'wide.txt' });
     expect(payload).toMatchObject({ kind: 'too-large', reason: 'lines' });
     if (payload.kind === 'too-large') expect(payload.size).toBeLessThan(5 * 1024 * 1024);
@@ -415,8 +363,6 @@ describe('300+ 文件变更（列表列全，单个文件的 diff 及时）', ()
   });
 
   test('取一个文件的 diff 就只回这一个文件——懒加载的判据在补丁内容上', async () => {
-    // 「按文件懒加载」在这里是「一个请求一个文件」。少了这条，一个漏了 pathspec 的 `git diff` 会把
-    // 320 个文件的补丁一次性回给浏览器：功能看起来完全正常，只是主线程冻上几秒
     const payload = await readDiff(repos.manyFiles, { path: 'pkg/mod001.ts' });
     expect(payload.kind).toBe('text');
     const patch = patchOf(payload);
@@ -428,17 +374,13 @@ describe('300+ 文件变更（列表列全，单个文件的 diff 及时）', ()
 describe('git 异常状态', () => {
   test('detached HEAD：标成 detached，而分支名那一栏是 git 的字面量', async () => {
     const { branch, files } = await statusOf(repos.detachedHead);
-    // git 在 `# branch.head` 里给的就是这个字面量。**解析器不替它编一个名字出来**：那是在事实来源
-    // 这一层说假话，「取不到分支名时画什么」是展示决定，归前端
     expect(branch.detached).toBe(true);
     expect(branch.head).toBe('(detached)');
     expect(branch.upstream).toBe(null);
-    // 另一半：除了分支那一栏别的照常——一个空列表同样满足「不崩溃」
     expect(files.map((f) => f.path).sort()).toEqual(['a.txt', 'untracked-while-detached.txt']);
   });
 
   test('没有进行中的操作时，`operation` 这个字段压根不出现', async () => {
-    // 反面证据：少了它，一个恒返回 `'merge'` 的实现会让下面几条全绿
     const { branch } = await statusOf(repos.staged);
     expect('operation' in branch).toBe(false);
   });
@@ -451,11 +393,9 @@ describe('git 异常状态', () => {
     expect(entry?.conflicted).toBe(true);
     expect(entry.staged).toBe('U');
     expect(entry.unstaged).toBe('U');
-    // 判据压在**谓词**上而不是状态位上：XY 两位都不是 `.`，按字面读会让这个文件同时进两组
     expect(hasStagedChange(entry)).toBe(false);
     expect(hasUnstagedChange(entry)).toBe(false);
     expect(isConflicted(entry)).toBe(true);
-    // 没冲突的那个文件不受牵连：merge 停下时它已经干干净净地在 index 里
     expect(files.some((f) => f.path === 'kept.txt')).toBe(false);
   });
 
@@ -468,21 +408,15 @@ describe('git 异常状态', () => {
   });
 
   test('rebase 进行中：标成 rebase 而不是 merge，且此时同时是 detached', async () => {
-    // 这条钉的是判据表的**顺序**：rebase 停下时 git 目录里同时躺着 `rebase-merge/` 与 `MERGE_MSG`
-    // / `AUTO_MERGE`，先判 merge 的写法会把用户正在做的事说错——不报错，只是标了个错的词
     const { branch, files } = await statusOf(repos.rebaseInProgress);
     expect(branch.operation).toBe('rebase');
-    // 两件事同时成立，不是二选一：rebase 期间 status 报的就是 `(detached)`
     expect(branch.detached).toBe(true);
     expect(files.find((f) => f.path === 'conflict.txt')?.conflicted).toBe(true);
   });
 
   test('linked worktree:gitDir 落在主仓库的 worktrees/ 下，列表照常', async () => {
     const repo = await locateRepo(repos.linkedWorktree);
-    // 判据是**末段**而不是与 fixture 路径逐字相等：macOS 的 `/var` 是指向 `/private/var` 的符号链
-    // 接，而 git 回的是解析后的那一份
     expect(repo.root.endsWith('worktree-linked')).toBe(true);
-    // `.git` 在这里是**文件**不是目录，所以 gitDir 不可能是 `<root>/.git`
     expect(repo.gitDir).toContain(join('.git', 'worktrees'));
     expect(repo.gitDir.startsWith(repo.root)).toBe(false);
 
@@ -507,8 +441,6 @@ describe('git 异常状态', () => {
   });
 
   test('bare 仓库给的是「没有工作区」这句话，不是「不是仓库」', async () => {
-    // 两者的提示完全不同，合并成一句会把用户指向错误的方向——而 `--show-toplevel`
-    // 在 bare 下就是以 128 退出（已实测），分不开的实现看起来一样「不崩溃」
     await expect(locateRepo(repos.bare)).rejects.toMatchObject({ code: 'bare-repo' });
   });
 });

@@ -1,6 +1,3 @@
-// 分支列表：`for-each-ref` 的十段解析、symref 过滤、附注标签解引用、三组次序。对真实 git 跑
-// （`history` fixture 带着每种 ref 形态）——「附注标签的本体字段是空的」这类事只有真仓库能证伪。
-
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

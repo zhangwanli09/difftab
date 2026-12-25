@@ -1,7 +1,3 @@
-// 图片那一支：判据「二进制 ∧ 扩展名」、两侧元数据、`/api/blob` 两侧的字节，以及 `cat-file` 的边界。
-// 对真实 git 跑（`images` fixture），与 `git-integration.test.ts` 同一取向——扩展名表与 `cat-file`
-// 的参数都是「删掉照样全绿」的那种，只有真仓库能证伪。
-
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,7 +38,6 @@ afterAll(() => {
   rmSync(dest, { recursive: true, force: true });
 });
 
-/** 抛出来的 `WorktreeError.code`；没抛就是断言失败。 */
 async function codeOf(promise: Promise<unknown>): Promise<string> {
   try {
     await promise;
@@ -83,7 +78,6 @@ describe('readDiff 的 image 分支——五种形态', () => {
       new: { path: 'img/a.png', size: tinyPng(PNG_BLUE).length, version: expect.any(String) },
     });
     if (payload.kind !== 'image') throw new Error('unreachable');
-    // 旧侧是基准的 oid（那个 blob 只在基准换了之后才可能变），新侧是体积 + mtime
     expect(payload.old?.version).toBe((await resolveDiffBase(root)).oid);
     const info = statSync(join(root, 'img/a.png'));
     expect(payload.new?.version).toBe(`${info.size}-${info.mtimeMs}`);
@@ -94,7 +88,6 @@ describe('readDiff 的 image 分支——五种形态', () => {
     const again = await readDiff(root, { path: 'img/a.png' });
     expect(again).toEqual(first);
 
-    // 同体积改写：mtime 变了就是另一份内容
     await new Promise((resolve) => setTimeout(resolve, 20));
     writeFileSync(join(root, 'img/a.png'), tinyPng(PNG_GREEN));
     const changed = await readDiff(root, { path: 'img/a.png' });
@@ -161,7 +154,6 @@ describe('readImageBytes——/api/blob 两侧', () => {
 
     const base = await readImageBytes(repo, 'img/a.png', 'old');
     expect(base.mime).toBe('image/png');
-    // 逐字节相等——`toString('utf8')` 一次就再也拼不回原图，这条钉的正是 runGitRaw 那层
     expect(base.buffer.equals(tinyPng(PNG_RED))).toBe(true);
   });
 
@@ -178,7 +170,6 @@ describe('readImageBytes——/api/blob 两侧', () => {
   });
 
   test('new 侧走的是 inspectFile 那条链：内容是文本的 .png 与 payload 一样不算图', async () => {
-    // 只查扩展名的副本会把它当 image/png 发出去，而 /api/diff 与 /api/file 都说它是文本
     expect(await codeOf(readImageBytes(repo, 'fake.png', 'new'))).toBe('invalid-path');
   });
 
@@ -190,7 +181,6 @@ describe('readImageBytes——/api/blob 两侧', () => {
   test('new 侧超过 5MB 以 too-large 收尾，不读进内存', async () => {
     writeFileSync(join(root, 'big.png'), Buffer.alloc(5 * 1024 * 1024 + 1));
     expect(await codeOf(readImageBytes(repo, 'big.png', 'new'))).toBe('too-large');
-    // payload 那一步同样按侧卡：整个回 too-large，size 是超限那一侧的
     expect(await readDiff(root, { path: 'big.png' })).toEqual({
       kind: 'too-large',
       size: 5 * 1024 * 1024 + 1,
@@ -199,7 +189,6 @@ describe('readImageBytes——/api/blob 两侧', () => {
   });
 
   test('old 侧超过 5MB 时 too-large 报的是旧侧的体积，不是工作区那份小的', async () => {
-    // 提交一张超限的图，再在工作区换成一张小的：固定报工作区体积时提示会说「file is 1 KB」
     const big = mkdtempSync(join(tmpdir(), 'difftab-bigimg-'));
     try {
       execFileSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd: big });
@@ -301,7 +290,6 @@ describe('SVG 预览——文本那一支上挂的两侧元数据', () => {
     const big = mkdtempSync(join(tmpdir(), 'difftab-bigsvg-'));
     try {
       execFileSync('git', ['init', '--quiet', '--initial-branch=main'], { cwd: big });
-      // 6MB、四万行，只改最后一行：补丁只有几行、过得了全部三道闸，而两侧都过不了 /api/blob
       const body = `<!-- ${'padding '.repeat(18)}-->\n`.repeat(40_000);
       const svg = (fill: string) => `<svg>\n${body}<rect fill="${fill}"/>\n</svg>\n`;
       writeFileSync(join(big, 'huge.svg'), svg('red'));

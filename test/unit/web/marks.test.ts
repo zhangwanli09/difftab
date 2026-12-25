@@ -1,8 +1,3 @@
-// 补丁 → 文件视图的改动标记（`marksOf()`）。纯函数，不碰 DOM。
-//
-// 标错的症状不报错：绿条落在改过的行上（该是蓝）、删除点画在别的行缝里，页面看起来照样正常。补丁由
-// `diff` 包按 3 行上下文生成，与 git 的默认口径相同。
-
 import { createTwoFilesPatch } from 'diff';
 import { describe, expect, it } from 'vitest';
 import { marksOf } from '../../../src/web/diff/marks';
@@ -35,7 +30,6 @@ describe('marksOf', () => {
   it('只有删除是删除点，落在新侧被删处的下一行顶边——开头、中间、末尾三处', () => {
     expect(marks(['a', 'b', 'c'], ['a', 'c'])).toEqual([{ kind: 'deleted', line: 2, count: 0 }]);
     expect(marks(['a', 'b', 'c'], ['b', 'c'])).toEqual([{ kind: 'deleted', line: 1, count: 0 }]);
-    // 末尾那行删了：落在最后一行的底边，即「第 3 行」的顶边
     expect(marks(['a', 'b', 'c'], ['a', 'b'])).toEqual([{ kind: 'deleted', line: 3, count: 0 }]);
   });
 

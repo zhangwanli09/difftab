@@ -1,6 +1,3 @@
-// Quick Open：模糊匹配的打分与命中下标、空输入列变更文件、选中即以固定 tab 打开、关掉后焦点还回去，
-// 以及三条全局快捷键。fetch 一律打桩。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../../src/web/components/App';
@@ -50,7 +47,6 @@ describe('matchPath', () => {
       'app',
     ).map((m) => m.path);
     expect(order.slice(0, 2)).toEqual(['src/App.tsx', 'src/web/App.tsx']);
-    // 命中只能散在目录里的那条垫底
     expect(order.at(-1)).toBe('a/p/p.txt');
   });
 });
@@ -61,7 +57,6 @@ beforeEach(() => {
   document.body.innerHTML = '';
   container = document.createElement('div');
   document.body.appendChild(container);
-  // 默认可见的 `History` 分区一挂载就要取提交列表，桩回的不是那种 payload
   hideHistory();
   resetEditors();
   resetSearch();
@@ -126,7 +121,6 @@ describe('QuickOpen', () => {
       path: 'src/web/App.tsx',
       pinned: true,
     });
-    // 不带行号地打开，不留跳行
     expect(revealRequest.value).toBeNull();
     expect(document.activeElement).toBe(goToFile());
   });

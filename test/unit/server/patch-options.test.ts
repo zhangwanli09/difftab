@@ -1,8 +1,3 @@
-// 补丁的两个可选档（忽略空白、整份上下文）对**真实 git** 的行为，外加 HTTP 层那道参数解析。
-//
-// 每条都对着真 git 跑：这里钉的是「git 真的会吐出那些字节」——用户配置能不能改掉 hunk 的切法、`-w`
-// 下只改了空白的文件是不是空输出、整份上下文过不了闸时是不是退回 3 行——单测拿手写补丁验不出来。
-
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -19,11 +14,9 @@ let root: string;
 const git = (...args: string[]) =>
   execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-/** 1..n 每行一个数字，末尾带换行。 */
 const numbered = (n: number, edit: (line: number) => string = String) =>
   `${Array.from({ length: n }, (_, i) => edit(i + 1)).join('\n')}\n`;
 
-/** 断言是 git 出的那份补丁，取出正文与 `full`。 */
 function textOf(payload: DiffPayload): { patch: string; full: boolean } {
   if (payload.kind !== 'text') throw new Error(`期望 text，拿到的是 ${payload.kind}`);
   return payload;
@@ -36,7 +29,6 @@ beforeAll(() => {
   git('init', '-q');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'test');
-  // 两条会改掉 hunk 切法的配置：后端必须在命令行上显式盖过它们
   git('config', 'diff.context', '0');
   git('config', 'diff.interHunkContext', '5');
   writeFileSync(join(root, 'ws.py'), 'a\nb\nif x:\n  foo()\n  bar()\nc\n');
@@ -48,7 +40,6 @@ beforeAll(() => {
 
   writeFileSync(join(root, 'ws.py'), 'a\nb\nif x:\n    foo()\n    bar()\nC\n');
   writeFileSync(join(root, 'only-ws.txt'), 'one  \n  two\n');
-  // 相隔 7 行的两处改动：`-U3` 之下是两个 hunk、中间隔 1 行；`diff.interHunkContext=5` 会把它们并成一个
   writeFileSync(
     join(root, 'long.txt'),
     numbered(40, (n) => (n === 5 ? 'five' : n === 13 ? 'thirteen' : String(n))),
@@ -67,7 +58,6 @@ describe('默认档：3 行上下文显式写进 argv', () => {
   test('用户配的 diff.context / diff.interHunkContext 盖不过命令行', async () => {
     const { patch, full } = textOf(await readDiff(root, { path: 'long.txt' }));
     expect(full).toBe(false);
-    // 照配置给时这里是一个 `@@ -5 +5 @@` 之类没有上下文的 hunk，或者被并成一个 `-2,15`
     expect(hunkHeaders(patch)).toEqual(['@@ -2,7 +2,7 @@', '@@ -10,7 +10,7 @@']);
   });
 });

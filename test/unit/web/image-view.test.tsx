@@ -1,9 +1,3 @@
-// 图片那一支（`ImageView`），两个面板共用。
-//
-// 三条都是「不报错、只是不对」：`v=` 戳不随 payload 变时 SSE 后停在旧图上；前端若自己按扩展名判
-// 图片，与后端那张表就是两份事实来源；`NEEDS_WIDE_BOX.image` 写成 true 时宽图把滚动区撑到原始
-// 像素宽。happy-dom 没有排版引擎也不真的去取图，能断言的是 `src` / 类名 / 文案。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DiffPayload, FilePayload } from '../../../src/server/shared/protocol';
@@ -61,12 +55,9 @@ describe('ImageDiff', () => {
     expect(container.textContent).toContain('After');
     expect(container.textContent).toContain('1.00 KB');
     expect(container.textContent).toContain('2.00 KB');
-    // 图片不走补丁表格
     expect(container.querySelector('[data-diff-layout]')).toBeNull();
-    // 两张一组在面板里水平居中
     const row = images()[0]?.closest('figure')?.parentElement;
     expect(row?.className.split(' ')).toContain('justify-center');
-    // diff 那侧同样铺满面板的高
     expect(container.querySelector('.overflow-auto')?.className.split(' ')).toContain('flex-col');
   });
 
@@ -90,7 +81,6 @@ describe('ImageDiff', () => {
     });
     render(<DiffView path="img/moved.png" />, container);
     await waitFor(() => expect(images()).toHaveLength(2));
-    // 前端不自己拼旧路径——它没有 status 的 `2 ` 记录语义
     expect(srcOf(images()[0] as HTMLImageElement).searchParams.get('path')).toBe('img/old.png');
   });
 
@@ -106,13 +96,10 @@ describe('ImageDiff', () => {
     const first = images()[0] as HTMLImageElement;
     expect(srcOf(first).searchParams.get('v')).toBe('a');
 
-    // 无关文件的 SSE：loadDiff 落进一个新对象，内容身份没变——同一个 <img>、同一个 URL，
-    // 浏览器不会再下一次
     readyDiff('new.png', payload('a'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(images()[0]).toBe(first);
 
-    // 图真的改了：身份变了，URL 跟着变
     readyDiff('new.png', payload('b'));
     await waitFor(() =>
       expect(srcOf(images()[0] as HTMLImageElement).searchParams.get('v')).toBe('b'),
@@ -150,7 +137,6 @@ describe('ImageDiff', () => {
     const img = images()[0] as HTMLImageElement;
     expect(img.className.split(' ')).toContain('max-w-full');
     expect(img.parentElement?.className.split(' ')).toContain('checkerboard');
-    // 图比 caption 窄时 stretch 会把棋盘拉到 caption 宽：贴右、不拉伸
     expect(img.parentElement?.className.split(' ')).toContain('self-end');
     expect(container.textContent).not.toContain('KB');
   });
@@ -164,11 +150,9 @@ describe('ImageDiff', () => {
     render(<DiffView path="a.png" />, container);
     await waitFor(() => expect(images()).toHaveLength(1));
     const img = images()[0] as HTMLImageElement;
-    // happy-dom 不真的解码，尺寸得自己钉上去再派发 load——产品里这两个值来自浏览器的解码结果
     Object.defineProperty(img, 'naturalWidth', { value: 320 });
     Object.defineProperty(img, 'naturalHeight', { value: 240 });
     img.dispatchEvent(new Event('load'));
-    // 尺寸与体积是 caption 里并排的两个 span（中间只隔 gap，不加点）
     await waitFor(() =>
       expect(
         [...(container.querySelector('figcaption')?.children ?? [])].map((el) => el.textContent),
@@ -188,7 +172,6 @@ describe('ImageDiff', () => {
     images()[0]?.dispatchEvent(new Event('error'));
     await waitFor(() => expect(container.textContent).toContain('Could not load the image.'));
 
-    // 文件写完了：新的 mtime → 新的 version，得重新去请求一次
     readyDiff('a.png', payload('complete'));
     await waitFor(() => expect(images()).toHaveLength(1));
     expect(container.textContent).not.toContain('Could not load the image.');
@@ -219,10 +202,8 @@ describe('ImageFile', () => {
     expect(container.textContent).not.toContain('Before');
     expect(container.textContent).not.toContain('After');
     expect(container.textContent).toContain('3.00 KB');
-    // `NEEDS_WIDE_BOX.image` 必须是 false：写 true 时 max-w-full 形同虚设
     const box = container.querySelector('.overflow-auto')?.firstElementChild;
     expect(box?.className).not.toContain('w-max');
-    // 单张也走同一条居中的 flex 行：退成普通块盒时 figure 铺满面板宽，caption 贴的是面板右边不是图
     const root = images()[0]?.closest('figure')?.parentElement?.className.split(' ');
     expect(root).toContain('flex');
     expect(root).toContain('justify-center');
@@ -233,17 +214,13 @@ describe('ImageFile', () => {
     render(<FileView path="img/a.png" />, container);
     await waitFor(() => expect(images()).toHaveLength(1));
     const img = images()[0] as HTMLImageElement;
-    // 只限宽时高图要往下滚：高的上限以放图那一层（size 容器）为基准
     expect(img.className).toContain('max-h-[calc(100cqh');
-    // 拿不到高（漏带 fill、面板太矮）时退回只限宽，不让 calc 钳成 0 把图整张吞掉
     expect(img.className).toContain('[@container(height<8rem)]:max-h-none');
     const inner = img.closest('figure')?.parentElement;
-    // 居中靠 auto margin：内容比面板高时归零、从顶部起排，不像 items-center 把顶上那截切掉
     expect(inner?.className.split(' ')).toContain('m-auto');
     const outer = inner?.parentElement?.className.split(' ');
     expect(outer).toContain('flex-1');
     expect(outer).toContain('@container-size');
-    // 高得一路传下来：滚动层是一列 flex，放图那层直接是它的子项、不再隔一层包裹
     const scroller = container.querySelector('.overflow-auto');
     expect(scroller?.className.split(' ')).toContain('flex-col');
     expect(inner?.parentElement?.parentElement).toBe(scroller);

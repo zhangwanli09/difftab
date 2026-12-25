@@ -5,22 +5,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # 发布 workflow 在 release commit 上复跑整份门禁。被调用时 github.workflow 是调用方
-  # 的名字，下面的 concurrency 组与 CI 自己的不相撞；调用方自身串行，也不会互相取消
   workflow_call:
     inputs:
-      # 发布 workflow 传 release commit 的 SHA。为空（push / PR / 手动触发）时 checkout
-      # 取默认 ref；不传的话复跑的是触发那次 push 的 HEAD，未必是被打 tag 的那个提交
       ref:
         type: string
         default: ''
-
-# CI 分两层：
-#   build——tsdown 要求 Node ^22.18 || >=24.11、Vite 8 要求 >=22.12，均高于
-#              产品运行时下限 22.0.0，所以工具链只跑在一档较新的 Node 上，
-#              取当前的 Active LTS；
-#   matrix——测的是**用户真正拿到的产物**，三平台 × Node 22.0.x / 24 / 26，
-#              完全不执行安装、也不需要 pnpm。
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -35,37 +24,20 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
-      # pnpm/action-setup 必须排在 actions/setup-node 之前，
-      # 否则后者的 cache: 'pnpm' 找不到 pnpm 可执行文件，缓存步骤直接失败。
-      # 不传 version——让它读 package.json 的 packageManager 字段（唯一事实来源）；
-      # 也不用 corepack enable:Corepack 已不再随 Node 25+ 发行版分发。
-      # 钉 commit SHA 而不是浮动的 @v6：pnpm 12 的支持从 v6.1.0 起才有，而 v6 标签
-      # 曾停在 v6.0.10。与 release.yml 的 publish 作业同一个 SHA，换时两处一起换。
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
 
-      # 跟着 Active LTS 换：build 落后一档时，只在新 Node 上红的东西 CI 看不见。
-      # 与 inotify-quota、release.yml 的 publish 同一个字面量，由 ci-node-version.test.ts 断言
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
 
-      # LEFTHOOK=1 是必需的：lefthook 的 postinstall 在检测到 CI 时会**跳过**
-      # `lefthook install`(postinstall.js 里 `isEnabled(process.env.CI) &&
-      # !isEnabled(process.env.LEFTHOOK)` 直接 return)。不设这个变量的话，
-      # 生命周期脚本照跑、却不写钩子，下面那条验收就永远为假——而它为假的原因
-      # 与 allowBuilds 无关，属于假红。
       - run: pnpm install --frozen-lockfile
         env:
           LEFTHOOK: '1'
 
-      # allowBuilds 白名单生效验收的另一半（前一半是上面 install 的退出码：漏列时
-      # strictDepBuilds 让它非零退出）：钩子文件实际存在，证的是脚本不仅跑了，还真干了活。
       - name: lefthook hooks written to .git/hooks
         run: test -f .git/hooks/pre-commit && test -f .git/hooks/pre-push
 
-      # pnpm 设置写在正确的文件里：pnpm 11 起对写错位置的设置是静默忽略。
-      # 末一条钉住 strictDepBuilds：改成 false 时上面的 install 不再因漏列而失败，CI 照样全绿
       - name: pnpm settings only in pnpm-workspace.yaml, strictDepBuilds on
         run: |
           node -e "if ('pnpm' in require('./package.json')) { console.error('package.json has a pnpm field; pnpm 11+ no longer reads it'); process.exit(1) }"
@@ -78,14 +50,8 @@ jobs:
       - run: pnpm run typecheck
       - run: pnpm run test
 
-      # bin/difftab.js 以 100755 入库（先跑，不用等构建）+ 未被构建管线触碰
-      # （该脚本内部会跑一次完整构建）
       - run: pnpm run check:bin
 
-      # 体积门禁只在这里跑一次。matrix 档下载的是**同一份** dist/ 产物，字节完全相同，
-      # 再跑 9 遍不增加任何覆盖，却引入一个本不存在的方差面：gzip 的输出长度取决于
-      # 各 Node 大版本自带的 zlib，贴着预算的行会只在某一个 Node 上红，看起来像平台
-      # 问题而其实不是。matrix 档该跑的是真有平台维度的东西（冒烟、冷启动）。
       - name: bundle size gate
         run: pnpm run size
 
@@ -110,16 +76,6 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        # 22.0.x 是产品运行时下限本身，不是 22 线的最新版——下限档要真的跑在下限上。
-        #
-        # **24 与 26 在档位上是同一格**：监听档的分界是 Node 24.14.0，而
-        # watch-tiers.test.js 是自动判档、不用 DIFFTAB_WATCH_TIER 强制，于是实际覆盖是
-        # 22.0.x → ubuntu C / macOS·Windows B，24 与 26 → 三端均 A。26 留着不是为了补
-        # 档位，是最新 Node 的前向兼容金丝雀（fs.watch 语义、node --test 行为）。
-        #
-        # 另外注意这里的 '24' / '26' 是**浮动解析**，档位覆盖会随上游发版自己变：
-        # Node 24.14.0 发布之前 ubuntu × 24 判的是 C 档，发布之后自动变成 A，
-        # 而 CI 一个字都没改。看这张矩阵时别把它当成钉死的映射。
         node: ['22.0.x', '24', '26']
     steps:
       - uses: actions/checkout@v7
@@ -135,35 +91,6 @@ jobs:
           name: dist
           path: dist/
 
-      # 本档**完全不执行安装、也不需要 pnpm**：它的全部意义就是只跑用户真正拿到的
-      # dist/ 产物。一旦装了东西，测的就不再是那个东西。
-      # 因此直接 node --test 打到冒烟套件文件，不经 package.json 的 script。
-      #
-      # 套件自带 fixture 生成（test/fixtures/make.mjs，零依赖纯 JS），所以这里除了
-      # runner 自带的 git 之外不需要任何前置步骤；主门禁也在其中。
-      #
-      # **必须断言那两个只读性门禁文件确实进了这次 node --test 的调用参数**：
-      # `node --test` 在一个文件都没匹配上时是 **0 用例、exit 0**——一次改名、
-      # 一次目录搬迁，或某个平台上那对引号被 shell 吃掉的方式不同，就会把
-      # 「只读承诺的唯一自动化保护」变成一个什么都没跑的绿勾。
-      #
-      # 判据是 bash 自己把 glob 展开成数组、点名检查、再把**同一个数组**原样传给
-      # node：展开与点名两件事全在 node 之前完成，与 node 版本、reporter 能力无关。
-      #
-      # 走过的弯路，两条都别再试：
-      #   - **数用例总数不够**（「跑了 N 个用例」被任何一个别的文件满足，而漏掉的
-      #     偏偏可能是这两个）；
-      #   - **按 junit reporter 的 testcase `file=` 属性点名**看着正好，但那个属性
-      #     是 Node 后来才加的，**下限档 Node 22.0.0 的内建 junit reporter 不写它**，
-      #     于是检查在那一档必挂、且只在那一档挂。
-      #
-      # 这条点名同时覆盖了「文件还在不在原处」——改名、搬走、误删都让展开结果里
-      # 不再有那条字面路径。所以 build 档**不再另设**一份读磁盘的存在性检查：那是
-      # 同一个谓词的两处实现，而这一份还多证一件事（真被传给了 node）。
-      #
-      # **`shell: bash` 是这次新加的**：本步骤原先没有 shell 键，Windows 上走的是
-      # pwsh。改用 bash 是为了三端拿到同一套 glob 与数组语义，代价是 Windows 这一
-      # 档从此也在 `-eo pipefail` 下跑。
       - name: smoke tests (against dist/)
         shell: bash
         run: |
@@ -184,15 +111,6 @@ jobs:
       - name: cold start benchmark (≤300ms)
         run: node scripts/bench-startup.mjs
 
-  # 压低 inotify 配额验降级（那条 Linux 验收项）。
-  #
-  # **另起一档的理由是它动的是全机器共享的 sysctl**:`node --test` 按文件并行跑，
-  # 混进冒烟套件等于在别的监听用例跑到一半时把配额抽掉。GitHub 的 ubuntu runner
-  # 自带免密 sudo，这正是"CI runner 就是真机"那条口径里最实在的一条。
-  #
-  # 只跑一档、与 build 同一个版本：配额耗尽这件事只对**建递归 watch 的档位**(A)有意义，
-  # Node 22 在 Linux 上判到 C 档、一个递归 watch 都不建，脚本 SKIP 后照样以 0 退出。
-  # 这个版本判到 A 档由 ci-node-version.test.ts 断言。
   inotify-quota:
     name: inotify quota exhausted → polling fallback
     needs: build
@@ -213,15 +131,6 @@ jobs:
 
       - run: node scripts/check-inotify-degrade.mjs
 
-  # `npm i -g` 三端验收。
-  #
-  # **另起一档而不是塞进 matrix**：那一档"完全不装依赖"是红线，而这里要做的
-  # 恰好是装东西——装的是产品自己（零依赖，所以"装了什么"本身就是一条断言）。混在
-  # 一起跑的话，冒烟绿的时候没人说得清测的是哪个 difftab。
-  #
-  # 只跑 Node 22.0.x 一档：这条验收项要证的是**打包 → 全局装 → PATH 上跑得起来**，
-  # 那是 npm 与平台的事，不是 Node 版本的事；而下限档自带的 npm 最老，兼容性风险
-  # 也压在这一档上。
   global-install:
     name: npm i -g · ${{ matrix.os }}
     needs: build
@@ -246,24 +155,6 @@ jobs:
 
       - run: node scripts/check-global-install.mjs
 
-  # 版本守卫的**正面**验证：在一个真正低于下限的 Node 上跑 bin/difftab.js。
-  #
-  # 为什么另起一档：matrix 与 build 都跑在 ≥22 上，而守卫要防的是**解析期**失败——
-  # 在 22+ 上文件早已解析成功，守卫必然执行，那条路径永远测不到。冒烟里那条
-  # 「不含 ?. / ?? / 顶层 await / #私有字段 / ||=」的正则清单是它的替身：替身按
-  # 5 个具体语法逐条列举，而 catch {}、对象展开、class 静态块、** 等一律漏网，
-  # 后果正是禁止的「用户看到 SyntaxError 而不是友好提示」。这一档直接断言那句话。
-  #
-  # 只跑 ubuntu + windows：守卫里那句提示要经 `writeSync(2, …)` 出来，而那条
-  # 红线说的正是"`process.stderr.write` + `process.exit` 在 Windows 上写管道时是异步的、
-  # 整条消息会被丢掉"——**那种失效只在 Windows 上看得见**，ubuntu 是它的对照面。
-  # macOS 在这条断言上与 ubuntu 同属 POSIX 的同一种行为，没有独立的证伪能力，故不列。
-  # **写法本身另有一条静态断言罩着**(冒烟里的「退出前的报错一律 writeSync(2, …)」，
-  # 连动态 import 失败那个出口一起罩)，这一档是它的行为侧背书：静态扫描证明源码没写错，
-  # 这里证明真跑起来那句话确实到得了管道对面。
-  #
-  # 本档不需要 dist/：守卫在 import 主模块**之前**就退出了(冒烟里另有一条断言
-  # stdout 为空，证的就是这个顺序)。
   old-node-guard:
     name: version guard · Node 20 · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -284,16 +175,7 @@ jobs:
         shell: bash
         run: |
           set +e
-          # **stderr 必须经管道取回，不能重定向到文件**：这条断言同时守着那条
-          # 「退出前一律 writeSync(2, …)」——`process.stderr.write` + `process.exit()`
-          # 只在写**管道**时才会在 Windows 上丢消息，写文件是同步的、照样能收到。
-          # 用文件的话这一档在 Windows 上恒绿，而真实用户(任何以 stdio: 'pipe' 起它的
-          # 父进程)看到的是空 stderr 加一个光秃秃的 1。
-          #
-          # **只跑一次**：重定向从左往右生效，`2>&1` 先把 fd2 指到命令替换的那根管道，
-          # 随后 `>out.txt` 才把 fd1 挪去文件——于是 stderr 走管道、stdout 落文件，
-          # 退出码、空 stdout、stderr 三条断言描述的是**同一个进程**。跑两遍的话它们
-          # 分属两个进程，永远矛盾不起来，也就永远红不了。
+          # Windows 写文件是同步的，只有管道能暴露退出时丢失 stderr 的问题。
           err=$(node bin/difftab.js --version 2>&1 >out.txt)
           status=$?
           out=$(cat out.txt)
