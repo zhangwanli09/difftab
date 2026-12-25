@@ -1,15 +1,3 @@
-/* 明暗开关的三条 color-scheme 规则，加上页面底色。 */
-
-/* 下面这三条**就是顶栏那个明暗开关的全部机制**。
- *
- * 所有深浅不同的取值都写成 light-dark（浅， 深） 的单条声明，而 light-dark() 选中哪一半只看元素
- * 上生效的 color-scheme——于是「切主题」在 CSS 这侧就只剩「把 :root 的 color-scheme 换个
- * 值」，token 侧一个字都不用分叉。data-theme 属性由 state/theme.ts 写在 <html> 上，**缺省
- * （属性不存在）即跟随系统**。
- *
- * 顺带把原生控件（滚动条、表单、默认焦点环）也带上了——它们跟的正是 color-scheme 而不是媒体
- * 查询。少任何一条都**不报错**：按钮照常切档，只是页面一动不动（check:css 逐条查这三个选择
- * 器、查它们的值、并查它们没进 @layer）。 */
 :root {
   color-scheme: light dark;
 }
@@ -22,9 +10,6 @@
   color-scheme: dark;
 }
 
-/* 页面底色。挂在 body 而不是只靠 App 根节点的工具类：挂载完成前（以及 diff 面板比视口短时）
- * 露出来的是 body，浅色底上闪一下深色页面很难看。字体不在这里写——app.css 的 --font-sans
- * 已经经 Tailwind 的 --default-font-family 落到 html 上了，再写一遍就是第二份事实来源。 */
 body {
   background-color: var(--color-editor-background);
   color: var(--color-editor-foreground);

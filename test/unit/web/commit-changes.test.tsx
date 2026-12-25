@@ -1,6 +1,3 @@
-// 整次提交视图（`commit-changes` tab）：键与模型、详情与分段的取法、整组忘掉、按视口懒取、标签栏与
-// History 上的入口。fetch 一律打桩，断言请求的 query。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type {
@@ -194,7 +191,6 @@ describe('分段的取法', () => {
     expandSegmentContext(sha(1), b);
     await waitFor(() => expect(segmentContexts.value.get(key)).toBe('unavailable'));
     expect(query(diffCalls(after)[0] as string).get('fullContext')).toBe('1');
-    // 别的段照旧按 3 行取
     ensureSegment(sha(1), files[0] as CommitFileEntry);
     await waitFor(() => expect(diffCalls(after)).toHaveLength(2));
     expect(query(diffCalls(after)[1] as string).has('fullContext')).toBe(false);
@@ -245,7 +241,6 @@ describe('分段的取法', () => {
 });
 
 describe('CommitChangesView', () => {
-  /** happy-dom 的 IntersectionObserver 从不回调：桩记下 root、选项与被观察的元素，由用例手动触发。 */
   let observers: {
     callback: IntersectionObserverCallback;
     options: IntersectionObserverInit | undefined;
@@ -290,7 +285,6 @@ describe('CommitChangesView', () => {
     const calls = stubJsonBy(() => ({ payload: TEXT }));
     render(<CommitChangesView sha={sha(1)} />, container);
     await waitFor(() => expect(observers[0]?.targets).toHaveLength(3));
-    // 一个观察者给全部段共用，root 是面板那层滚动容器（不是视口），上下多留一屏
     expect(observers).toHaveLength(1);
     expect(observers[0]?.options?.root).toBe(container.firstElementChild);
     expect(observers[0]?.options?.rootMargin).toBe('100% 0px');
@@ -305,11 +299,9 @@ describe('CommitChangesView', () => {
     await waitFor(() => expect(diffCalls(calls)).toHaveLength(1));
     expect(query(diffCalls(calls)[0] as string).get('path')).toBe('src/b.ts');
     await waitFor(() => expect(sections()[1]?.textContent).toContain('Renamed from src/old-b.ts'));
-    // 没取到的段占半屏高（只有一行 Loading… 时首屏一次塞得下几十段）；取到了就按实际高度
     const tall = (section: Element | undefined) => section?.querySelector('.min-h-\\[50vh\\]');
     expect(tall(sections()[0])).not.toBeNull();
     expect(tall(sections()[1])).toBeNull();
-    // 离开再回来：已经取到过，不再取
     intersect(sections()[1] as Element, false);
     intersect(sections()[1] as Element);
     expect(diffCalls(calls)).toHaveLength(1);
@@ -419,7 +411,6 @@ describe('History 上的入口', () => {
     render(<HistoryList />, container);
     const row = container.querySelector('[aria-expanded]') as HTMLElement;
     const open = actionOf(row, 'Open Changes');
-    // 排在 Copy commit hash 前面
     expect(open?.nextElementSibling?.getAttribute('aria-label')).toBe('Copy commit hash');
     open?.click();
     expect(row.getAttribute('aria-expanded')).toBe('false');

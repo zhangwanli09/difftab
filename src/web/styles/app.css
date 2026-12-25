@@ -1,54 +1,19 @@
-/* 样式入口。
- *
- * 层叠方案：无层(unlayered)样式在层叠中永远胜过有层样式，与特异性无关，而 Tailwind v4 把
- * preflight 放在 @layer base、工具类放在 @layer utilities、本文件 @theme 的产出放在
- * @layer theme。因此把 hljs 主题以 unlayered 形式引在其后，结构上就不可能被 preflight 压过；
- * 它不得放进任何 @layer——一旦入层，这层保障就被拆掉了。
- *
- * hljs 主题是**我们自己那份**——上游那两份只能靠 @import 的媒体条件区分深浅，而媒体条件切不
- * 出顶栏那个手动档。
- */
-
 @import "tailwindcss";
 @import "./hljs-theme.css";
 @import "./vscode-theme.css";
 
-/* 扫描范围写死成 src/web——Tailwind v4 的自动探测以最近的项目根为基准，探测范围一旦与预期
- * 不符，结果是**工具类静默缺失**（没有报错，只是样式没了）。路径相对本文件所在目录。 */
 @source "../";
 
-/* 可点控件的光标。Tailwind v4 起 preflight 不再把 <button> 的光标改成手型（v3 会），而 UA
- * 默认是箭头——不写时整页可点的东西悬停起来与一段死文字无异，而页面上没有任何别的地方会不对。
- *
- * **这一条落在 @layer base，而不是逐个组件往类名串里贴 `cursor-pointer`**：它撤的正是
- * preflight（同在 base 层）的一条默认值，同层靠源码顺序胜出；工具类仍在 utilities 层，真要在
- * 某个按钮上改回箭头照旧压得过。逐处贴的写法每加一个按钮就要有人记得再贴一遍，漏了不报错。
- *
- * 页面上的 <button> 全是我们自己的组件画的。
- * `:not(:disabled)` 是因为手型画在禁用按钮上是句假话——本仓库暂时一个禁用按钮都没有，但这半条
- * 的成本只有一个选择器。 */
 @layer base {
   button:not(:disabled) {
     cursor: pointer;
   }
 
-  /* 滚动条变细，一条收全部滚动容器（左栏 <nav>、右侧 Panel）。`scrollbar-width` 不继承，逐个
-   * 容器贴类的写法每加一个滚动容器就要有人记得再贴一遍，漏了不报错——与上面那条同一取向。
-   *
-   * **必须留在 base 层**：编辑器标签栏的 `scrollbar-none` 在 utilities 层，无层规则会压过它，
-   * 症状是标签栏画出一条细滚动条、被撑高、与左栏顶栏错开。只管粗细不管颜色——颜色跟的是
-   * :root 的 color-scheme。**刻意不写 `::-webkit-scrollbar` 那套**：一出现那条伪元素规则，macOS
-   * 的 overlay 滚动条就被强制成常显、占布局宽度的经典滚动条；Chrome 121+ 设了标准属性后本就
-   * 忽略它，两套写法只有旧 Safari（18.2 前不认 scrollbar-width，退回默认宽度）一处看得出差别。 */
   * {
     scrollbar-width: thin;
   }
 }
 
-/* 不画滚动条、滚动能力照旧。只给编辑器标签栏用：它横向滚，而画出来的滚动条会把栏撑高、与左栏
- * 顶栏错开——VS Code 的标签栏也不占这一份高度。`scrollbar-width` Safari 18.2 起才认，
- * `::-webkit-scrollbar` 那半条是老 Safari 的兜底。@utility 进 utilities 层，与别的工具类同级——
- * 因此压得过 base 层那条通配的 `scrollbar-width: thin`。 */
 @utility scrollbar-none {
   scrollbar-width: none;
   &::-webkit-scrollbar {
@@ -56,27 +21,10 @@
   }
 }
 
-/* 一行 tab 底下那条通栏分隔线，给「tab 自己的 `border-b` 盖在它上面」用（顶栏之下那行
- * `Changes` / `Files`，与右侧编辑器标签栏——全仓库只此一种压线机制）。**是 inset 阴影不是
- * `border-b`**：容器的 border 画在 padding box 之外，孩子的 `border-b` 够不着它，两条边上下相邻，
- * 选中那一段就是双线；教科书写法是孩子用 1px 负外边距往下压，但编辑器标签栏的 tablist 是滚动
- * 容器，滚动容器按 padding box 裁内容，压出去的那 1px 会被整个裁掉——下划线看不见，还留下 1px
- * 纵向可滚溢出。
- * inset 阴影画在 padding box 内侧的最后 1px、背景之上内容之下，孩子被 flex 拉满高度后那条
- * `border-b` 正好盖住它，谁都不必越界。（那个负外边距的类名刻意不在 src/web 的注释里拼出来：
- * Tailwind 连注释一起扫，拼出来产物里就多一条没人用的规则。）
- *
- * **写成一条裸 `box-shadow`，不用 `shadow-[…]`**：Tailwind 的 `shadow-*` 会把整套 shadow / ring
- * 变量机制拖进产物（14 条 `@property`、翻倍的 `@layer properties` 兜底块、五段式 box-shadow），
- * 为一条 1px 的线多出 2 KB CSS。 */
 @utility divider-b {
   box-shadow: inset 0 -1px var(--color-panel-border);
 }
 
-/* 图片视图垫在图底下的棋盘。透明 PNG 直接压在编辑器底色上看不出透明区，而棋盘是所有图片工具的
- * 惯例。格子色复用 `--color-diff-diagonal-fill`——它本就是「叠在编辑器底色上、明暗两档都成立」的
- * 半透明 token，不为棋盘新开颜色（`@theme` 里没人引用的 token 会被裁，多开一个就多一处要看着的
- * 地方）。`repeating-conic-gradient` 两格交替，一条声明画完。 */
 @utility checkerboard {
   background-image: repeating-conic-gradient(
     var(--color-diff-diagonal-fill) 0 25%,
@@ -85,12 +33,6 @@
   background-size: 16px 16px;
 }
 
-/* diff 每一行的颜色。`DiffView` 只在 <tr> 上标 `data-line`（delete / insert / hunk / empty，上下
- * 文行是 context），这里把它翻成两个变量：`--diff-tint`（行底色）与 `--diff-edge`（行号槽右边那
- * 条线），缺省即上下文行——没有 tint、线用面板边框色。行的种类因此只有 `data-line` 一份来源；
- * 写成普通规则而不是工具类，也就不靠 Tailwind 扫字面量，一定进产物。
- *
- * 落在 @layer components：比 base 高、比工具类低，组件上真要压一条颜色照样压得过。 */
 @layer components {
   tr[data-line="delete"] {
     --diff-tint: var(--color-diff-removed-background);
@@ -100,21 +42,15 @@
     --diff-tint: var(--color-diff-inserted-background);
     --diff-edge: var(--color-diff-inserted-text-background);
   }
-  /* hunk 头（`@@ … @@`）与侧边栏同一档灰，读起来是「外壳」而不是内容 */
   tr[data-line="hunk"] {
     --diff-tint: var(--color-side-bar-background);
     color: var(--color-description-foreground);
   }
-  /* 并排时对面那侧没有对应行的空位 */
   tr[data-line="empty"] {
     --diff-tint: var(--color-diff-diagonal-fill);
   }
 }
 
-/* 读那两个变量的两个工具类。
- *
- * 行号槽的底色是编辑器底色，tint 作为两层 background-image 叠在上面（叠两层是照旧的观感：比整行
- * 深一档）。正文那格只叠一层。两处读的是同一个变量，同一行的颜色只写一次。 */
 @utility diff-gutter {
   background-color: var(--color-editor-background);
   background-image:
@@ -127,87 +63,49 @@
   background-color: var(--diff-tint, transparent);
 }
 
-/* 设计 token。
- *
- * 命名照搬 VS Code 的颜色 token(`editor.background` → `--color-editor-background`)，取值
- * 照 VS Code 默认主题 Light 2026 / Dark 2026——**轻量优先于视觉还原度**，只移植用得上的那几个键。
- *
- * **深浅两套取值同住一条声明**：写成 `light-dark(浅, 深)`，选中哪一半由 :root 上的
- * color-scheme 决定（那三条规则在 vscode-theme.css，是整个明暗开关的全部机制）。**禁把任何
- * 深色值写回 @media (prefers-color-scheme: dark)**：那样写不报错、浅色也对，只有手动档翻不
- * 动它——用户切到 Light 时那一个颜色仍是深的（check:css 拦）。
- *
- * 双值 token **不能带不透明度修饰符**(bg-editor-background/50):Lightning CSS 会把
- * light-dark() 降级成一段 token 流而不是一个合法 <color>，塞进 color-mix() 整条声明作废。
- *
- * **别在这里加"以后可能用得上"的 token**:Tailwind v4 会把既没被工具类、也没被我们自己的
- * CSS 以 var() 引用的 @theme 变量整个裁掉，于是它在产物里根本不存在。
- */
+/* 配色取自 VS Code Light 2026 和 Dark 2026。双值颜色加透明度修饰符会使 color-mix() 失效。 */
 @theme {
-  /* --- 编辑器与外壳 ------------------------------------------------------ */
   --color-editor-background: light-dark(#ffffff, #121314);
   --color-editor-foreground: light-dark(#202020, #bbbebf);
   --color-side-bar-background: light-dark(#fafafd, #191a1b);
   --color-side-bar-section-header-background: light-dark(#fafafd, #191a1b);
   --color-title-bar-background: light-dark(#fafafd, #191a1b);
   --color-panel-border: light-dark(#f0f1f2, #2a2b2c);
-  /* 次要文字：目录前缀、计数、提示行。VS Code 的 descriptionForeground */
   --color-description-foreground: light-dark(#606060, #8c8c8c);
   --color-focus-border: light-dark(#0069cc, rgb(57 148 188 / 0.7));
   --color-text-link-foreground: light-dark(#0069cc, #48a0c7);
 
-  /* --- 右侧空态的快捷键列表 --------------------------------------------- */
-  /* 按键小块（VS Code 的 keybindingLabel.*）：底色、四边与加深的底边，各取它的默认值 */
   --color-keybinding-label-background: light-dark(rgb(221 221 221 / 0.4), rgb(128 128 128 / 0.17));
   --color-keybinding-label-border: light-dark(rgb(204 204 204 / 0.4), rgb(51 51 51 / 0.6));
   --color-keybinding-label-bottom-border: light-dark(rgb(187 187 187 / 0.4), rgb(68 68 68 / 0.6));
 
-  /* 图标按钮的悬停底色（VS Code 的 toolbar.hoverBackground），**半透明叠加、深浅各一份**：它要
-   * 叠在三种底色上——顶栏、tab 行、以及一个本身已经处于 hover 态的编辑器 tab。用不透明的
-   * list-hover 时最后那一处按钮与它所在的 tab 同色，鼠标单独悬在 × 上看不出任何反应。 */
   --color-toolbar-hover-background: light-dark(rgb(0 0 0 / 0.12), rgb(90 93 94 / 0.31));
 
-  /* 拖 tab 时的投放区（VS Code 的 editorGroup.dropBackground）。**半透明**：它是盖在正文与标签栏
-   * 上的一层遮罩，底下的内容要透得出来，看得见「放下去会落在哪」 */
   --color-editor-group-drop-background: light-dark(rgb(38 119 203 / 0.18), rgb(83 89 93 / 0.5));
 
-  /* --- 列表（变更列表整条都归它） ---------------------------------------- */
-  /* 悬停与选中都是**半透明叠加**（2026 起 VS Code 自己就这么写），叠在侧栏底色上与叠在弹层上
-   * 一样成立 */
   --color-list-hover-background: light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.08));
   --color-list-active-selection-background: light-dark(
     rgb(0 0 0 / 0.145),
     rgb(255 255 255 / 0.133)
   );
   --color-list-active-selection-foreground: light-dark(#202020, #ededed);
-  /* 树的缩进引导线（VS Code 的 tree.inactiveIndentGuidesStroke，即 tree.indentGuidesStroke
-   * 深浅默认值 #a9a9a9 / #585858 的 40%）：不做活动引导线高亮，每条线都是 inactive 那档 */
   --color-tree-inactive-indent-guides-stroke: light-dark(
     rgb(169 169 169 / 0.4),
     rgb(88 88 88 / 0.4)
   );
 
-  /* --- 搜索与跳行 -------------------------------------------------------- */
-  /* 搜索结果里命中那一段的底色（VS Code 的 editor.findMatchHighlightBackground）。2026 起由默认
-   * 那档深浅共用的橙改成了蓝，深浅各一份 */
   --color-editor-find-match-highlight-background: light-dark(
     rgb(0 105 204 / 0.1),
     rgb(39 103 130 / 0.5)
   );
-  /* 跳到的那一行整行垫一层（VS Code 的 editor.rangeHighlightBackground）。叠的是「与周围差一
-   * 点」，浅色压暗、深色提亮，所以是双值的 */
   --color-editor-range-highlight-background: light-dark(
     rgb(0 0 0 / 0.08),
     rgb(255 255 255 / 0.075)
   );
 
-  /* --- 告警条（取不到状态时那一条） -------------------------------------- */
-  /* 底色深浅各一份；边框那个**深浅共用**：同一个偏暗的黄在两种底色上都够分明。2026 浅色那
-   * 档写的是 #b69500，与这个差两级，肉眼分不出，不为它拆成双值 */
   --color-warning-background: light-dark(#fdf6e3, #352a05);
   --color-warning-border: #b89500;
 
-  /* --- git 装饰色：变更列表的状态位徽章按这套上色 ------------------------ */
   --color-git-modified: light-dark(#667309, #e5ba7d);
   --color-git-deleted: light-dark(#ad0707, #f48771);
   --color-git-renamed: light-dark(#007100, #73c991);
@@ -215,33 +113,19 @@
   --color-git-untracked: light-dark(#587c0c, #73c991);
   --color-git-conflicting: light-dark(#ad0707, #f48771);
 
-  /* --- 文件视图行号旁的改动标记（VS Code 的 editorGutter.*Background，取默认值） ---- */
-  /* 不借上面那套状态位徽章的色：那是给字着色的，这是 3px 的实心条，VS Code 也是两套键 */
   --color-editor-gutter-added-background: light-dark(#48985d, #487e02);
   --color-editor-gutter-modified-background: light-dark(#2090d3, #1b81a8);
   --color-editor-gutter-deleted-background: light-dark(#e51400, #f14c4c);
 
-  /* --- History 行上的 ref 徽标：色相照 VS Code Source Control Graph ---------- */
-  /* 两个都**深浅共用**，VS Code 的默认值也是。徽标只拿它们画图标、再以 20% 叠一层底色，不画实心
-   * ——实心块在侧栏里比主题还抢眼，白字压在这个蓝上也读不清 */
   --color-scm-graph-history-item-ref: #59a4f9;
   --color-scm-graph-history-item-remote-ref: #b180d7;
 
-  /* --- diff 底色：DiffView 经 diff-gutter / diff-code 两个工具类读 -------------- */
-  /* 整行底色与词级高亮，增删各一套，全是半透明叠加。四个都是双值：Dark 2026 换了一套更沉的
-   * 绿与红；Light 2026 只改了词级那两个，整行那两个它没写，取的是 VS Code 的默认值。
-   * VS Code 没有「diff 行边框」这个键，行号槽右边那条线借用词级高亮这一档。 */
   --color-diff-inserted-background: light-dark(rgb(155 185 85 / 0.2), rgb(52 125 57 / 0.15));
   --color-diff-inserted-text-background: light-dark(rgb(88 124 12 / 0.15), rgb(87 171 90 / 0.3));
   --color-diff-removed-background: light-dark(rgb(255 0 0 / 0.2), rgb(201 60 55 / 0.15));
   --color-diff-removed-text-background: light-dark(rgb(173 7 7 / 0.15), rgb(244 112 103 / 0.3));
-  /* 并排视图里"这一侧没有对应行"的空占位格。这个**不能**深浅共用：它叠在底色上要的是"与周围
-   * 差一点"，浅色压暗、深色得换成白色叠加，所以是双值的。 */
   --color-diff-diagonal-fill: light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.06));
 
-  /* --- 字体 -------------------------------------------------------------- */
-  /* 这两个键名有额外作用：Tailwind 的 --default-font-family / --default-mono-font-family 指向
-   * 它们，preflight 因此会把 --font-sans 应用到 html,`font-mono` 工具类会用 --font-mono。 */
   --font-sans:
     ui-sans-serif, -apple-system, "Segoe UI", "Noto Sans", "PingFang SC", "Microsoft YaHei",
     sans-serif;
@@ -249,14 +133,7 @@
     ui-monospace, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
-/* Markdown 的渲染档（`MarkdownView` 的 `.markdown-body`）。preflight 把标题、列表、表格的 UA 样式全撤
- * 了，这里按 GitHub 那套排版加回来。**落在 @layer components**：比 base（preflight）高、比工具类低；
- * 写成普通规则而不是组件上的 `[&_h1]:…`——内容是 `dangerouslySetInnerHTML` 进来的整段 HTML，后代
- * 选择器是唯一挂得上去的方式，一份类名管全篇。颜色一律走 token，明暗跟着 `color-scheme` 翻。
- *
- * 代码块里的 hljs span 走 `hljs-theme.css` 那 15 条独立选择器，不挂 `hljs` 类照样命中。 */
 @layer components {
-  /* 不限宽、铺满面板（照 VS Code 的 markdown 预览）：面板多宽由用户自己拖 */
   .markdown-body {
     padding: 1.5rem 2rem;
     font-size: 0.875rem;
@@ -308,7 +185,6 @@
   .markdown-body li + li {
     margin-top: 0.25em;
   }
-  /* 任务列表：marked 给勾选框所在的 <li> 不带类，按「第一个孩子是 checkbox」认不出来，退一步不画圆点 */
   .markdown-body li:has(> input[type="checkbox"]),
   .markdown-body li:has(> p > input[type="checkbox"]) {
     list-style: none;
@@ -331,11 +207,9 @@
   .markdown-body a:hover {
     text-decoration: underline;
   }
-  /* 相对链接不给 href（点了会把页面导航走），画成虚下划线说明它本是一个链接 */
   .markdown-body .md-link {
     text-decoration: underline dotted;
   }
-  /* 外链图片不加载，alt 文本画成一块说明这里本有一张图 */
   .markdown-body .md-image-alt {
     padding: 0 0.25em;
     border: 1px dashed var(--color-panel-border);

@@ -1,6 +1,3 @@
-// 全仓搜索与 Quick Open 的文件列表。解析与区间计算用手写输出钉形态，其余对真实 git 跑——「配了
-// `grep.column` 时记录多一段」「`submodule.recurse` 让 `--untracked` fatal」这类事只有真仓库能证伪。
-
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

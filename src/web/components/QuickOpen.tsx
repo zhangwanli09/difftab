@@ -1,7 +1,3 @@
-// Quick Open：`⌘P` / `Ctrl+P` 或顶栏 `Go to File` 弹出，照 VS Code——按文件名模糊匹配全仓文件，
-// 选中即以**固定** tab 打开全文（VS Code `workbench.editor.enablePreviewFromQuickOpen` 默认 `false`）。
-// 外壳是与分支列表共用的 `QuickPick`；匹配与打分在 `state/quick-open.ts`。
-
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { isAbsentFromWorktree } from '../../server/shared/protocol';
@@ -18,10 +14,6 @@ import { openFile, repoState } from '../state/store';
 import { splitForDisplay } from './ChangeList';
 import { QuickPick, type RowProps } from './QuickPick';
 
-/**
- * 空输入列当前的变更文件：VS Code 在这里列「最近打开」，本工具最常要跳的是 agent 刚改过的那批。
- * 工作区里已不存在的不列——它唯一能打开的是一条错误（判据同 `Open file`）。
- */
 function changedPaths(): PathMatch[] {
   const files = repoState.value?.files ?? [];
   return files
@@ -30,7 +22,6 @@ function changedPaths(): PathMatch[] {
 }
 
 export function QuickOpen({ anchor }: { anchor: RefObject<HTMLElement> }) {
-  // 打开前焦点在哪，关掉时就还给哪：取的是第一次渲染那一刻，`QuickPick` 把焦点挪进输入框之前
   const returnFocus = useRef(document.activeElement as HTMLElement | null);
 
   useEffect(() => {
@@ -71,7 +62,6 @@ export function QuickOpen({ anchor }: { anchor: RefObject<HTMLElement> }) {
   );
 }
 
-/** 一行 = 文件名 + 目录，两段同住一个 `truncate` span（理由同变更列表），命中的字符加粗。 */
 function PathRow({ item }: RowProps<PathMatch, null>) {
   const { dir, name } = splitForDisplay(item.path);
   const hit = new Set(item.positions);
@@ -86,7 +76,6 @@ function PathRow({ item }: RowProps<PathMatch, null>) {
   );
 }
 
-/** 把 `text`（在整条路径里从 `offset` 起）切成普通段与命中段，命中段加粗。 */
 function emphasize(text: string, offset: number, hit: ReadonlySet<number>): ComponentChildren {
   if (hit.size === 0) return text;
   const parts: ComponentChildren[] = [];

@@ -1,5 +1,3 @@
-// 未跟踪文件的手工 unified diff 构造、`--numstat` 解析与路径边界。
-
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -30,9 +28,6 @@ describe('parseNumstat（已跟踪那一侧的二进制与行数判定）', () =
   });
 
   test('重命名记录占**三**段：后两段是新旧路径，不能再被当成记录去解析', () => {
-    // 实测形态：`1\t0\t\0<旧>\0<新>`，路径字段是空的，且顺序与 porcelain 的 `2 ` 记录**相反**。读
-    // 反了不报错，只是标注里的「重命名自」指着新名字。「后两段必须整段吞掉」只有当路径**自己长得
-    // 像一条记录**时才看得出来——少吞两段时，下面这个旧路径会被解析成一条记录凭空多出来
     const renamedWithTabs = ['1\t0\t', '2\t3\tweird name.txt', 'tidy name.txt', ''].join('\0');
     expect(parseNumstat(renamedWithTabs)).toEqual([
       { binary: false, lines: 1, path: 'tidy name.txt', oldPath: '2\t3\tweird name.txt' },
@@ -40,7 +35,6 @@ describe('parseNumstat（已跟踪那一侧的二进制与行数判定）', () =
   });
 
   test('多条记录各自带着自己的路径——调用方靠它挑，不靠下标', () => {
-    // 下标是掷硬币：git 按路径排序，而「哪条属于我」与排序无关（见 readNumstat）
     const output = ['1\t2\ta.txt', '-\t-\tb.bin', '7\t7\tc.txt', ''].join('\0');
     expect(parseNumstat(output)).toEqual([
       { binary: false, lines: 3, path: 'a.txt', oldPath: null },
@@ -99,10 +93,8 @@ describe('untrackedDiff', () => {
   });
 
   test('行数上限挡住「体积不大但行数极多」的窄文件——体积阈值挡不住这一头', async () => {
-    // 50,001 行、总共约 100 KB，远在 5MB 之下
     writeFileSync(join(root, 'many-lines.txt'), `${'x\n'.repeat(50_001)}`);
     const payload = await untrackedDiff(root, 'many-lines.txt');
-    // reason 必须是 lines 而不是 size：体积只有约 100 KB，只拿到体积的前端会显示「文件过大(0 MB)」
     expect(payload).toEqual({ kind: 'too-large', size: 100_002, reason: 'lines' });
   });
 

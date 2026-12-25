@@ -1,7 +1,3 @@
-// FileView 的五个 payload 分支（图片那一支的正文在 image-view.test.tsx）。
-//
-// 未知扩展名没退回 `plaintext` 时 `hljs.highlight` 直接抛，炸掉的是整个文件视图。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilePayload } from '../../../src/server/shared/protocol';
@@ -17,14 +13,12 @@ import { setFileState, waitFor } from './helpers';
 
 let container: HTMLElement;
 
-/** 写这个路径的缓存，并让视图画它（产品里 `path` 由 `App` 按活动 tab 给）。 */
 const set = (path: string, state: FileRequestState) => {
   setFileState(path, state);
   render(<FileView path={path} />, container);
 };
 const ready = (path: string, payload: FilePayload) => set(path, { status: 'ready', payload });
 
-/** 滚动容器（视图的根），以及它里面那个「按内容撑宽」的盒子。 */
 const scroller = () => container.querySelector('.overflow-auto');
 const wideBox = () => scroller()?.firstElementChild ?? null;
 
@@ -42,8 +36,6 @@ afterEach(() => {
 
 describe('FileView', () => {
   it('缓存里还没有这个路径时画一行加载中', async () => {
-    // 这一路在产品里到不了（`openEditor` 与写 loading 同一个 tick），钉的只是「本组件对缺项也
-    // 有答案」，且答案是提示行不是空态——面板不是空着，是这个文件还没来
     render(<FileView path="src/app.ts" />, container);
     await waitFor(() => expect(container.textContent).toContain('Loading…'));
     expect(container.querySelector('svg')).toBeNull();
@@ -59,9 +51,6 @@ describe('FileView', () => {
   });
 
   it('提示行那几路不给 w-max——`max-content` 下 break-all 一次都不生效', async () => {
-    // symlink 那句里的目标路径带着 `break-all` 正是为长路径写的。外层一旦是 `max-content`，
-    // 那条 `break-all` 只把 min-content 降到一个字符、max-content 仍是整句不断，实测把这一层
-    // 撑到 1977px（面板 960px）——提示语横着跑出面板，而没有任何门禁看得见
     ready('link', { kind: 'symlink', target: `${'../'.repeat(60)}target.txt` });
     await waitFor(() => expect(container.textContent).toContain('Symbolic link to'));
     expect(wideBox()?.classList.contains('w-max')).toBe(false);
@@ -75,18 +64,12 @@ describe('FileView', () => {
     ready('a.ts', { kind: 'text', content: 'const x = 1;\n' });
     await waitFor(() => expect(container.textContent).toContain('const x = 1;'));
 
-    // 视图的根就是滚动层，没有自己的标题栏：「在看哪个文件」由标签栏答，它在 `App` 里是滚动层
-    // 的兄弟，因此既不竖向滚也不横向滚。滚动层的类名与 diff 那侧逐字相同（`Panel` 只此一份）
     expect(container.querySelector('h2')).toBeNull();
     expect(container.firstElementChild).toBe(scroller());
     expect(scroller()?.className).toBe('min-h-0 flex-1 overflow-auto');
 
-    // 横向滚动发生在标签栏底下那层容器上，而这一层若只有面板那么宽，行号槽那条 `sticky` 的
-    // 滑动余量就是 0——粘不粘一个样。happy-dom 没有排版引擎，能断言的只有类名在不在
-    //（同 branch-status）
     expect(wideBox()?.classList.contains('w-max')).toBe(true);
 
-    // 行号槽：余量给够之后它才真的留在左边，否则整列跟着内容滑出视口
     const gutter = container.querySelector('pre');
     expect(gutter?.classList.contains('sticky')).toBe(true);
     expect(gutter?.classList.contains('left-0')).toBe(true);
@@ -96,9 +79,7 @@ describe('FileView', () => {
     ready('a.ts', { kind: 'text', content: 'const x = 1;\nconst y = 2;\n' });
     await waitFor(() => expect(container.textContent).toContain('const x = 1;'));
 
-    // hljs 真的跑过了：keyword 那一档有独立选择器，不依赖容器上的 hljs 类
     expect(container.querySelector('.hljs-keyword')).not.toBeNull();
-    // 末尾那个换行不算一行——否则每个正常结尾的文件都多出一个空行号
     const gutter = container.querySelectorAll('pre')[0];
     expect(gutter?.textContent).toBe('1\n2');
   });
@@ -123,7 +104,6 @@ describe('FileView', () => {
     ready('huge.bin', { kind: 'too-large', size: 6 * 1024 * 1024, reason: 'size' });
     await waitFor(() => expect(container.textContent).toContain('File too large to show (6.0 MB)'));
 
-    // 行数那一路的体积可能只有几百 KB，按 MB 取整会显示「0 MB」
     ready('wide.txt', { kind: 'too-large', size: 300 * 1024, reason: 'lines' });
     await waitFor(() => expect(container.textContent).toContain('Too many lines to show (300 KB)'));
   });
@@ -153,18 +133,14 @@ describe('跳到行', () => {
     setReveal('src/app.ts', 5);
     ready('src/app.ts', { kind: 'text', content: 'a\nb\nc\nd\ne\nf\n' });
     await waitFor(() => expect(band()).not.toBeNull());
-    // 第 5 行：上内边距 8px + 4 × 20px
     expect(band()?.style.top).toBe('88px');
     expect(band()?.style.height).toBe('20px');
     expect(scrolled).toHaveBeenCalledTimes(1);
 
-    // 再点同一行（新的请求对象）要重滚一次
     setReveal('src/app.ts', 5);
     await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
   });
 
-  // 高亮带的位置是按 `leading-5`（20px）与 `py-2`（8px）手算的：改了这两个类而没改 `LINE_HEIGHT` /
-  // `PAD_TOP` 时，高亮静默落到别的行上——这条把两头钉在一起
   it('正文那一层仍是 leading-5、正文 <pre> 仍是 py-2——跳行位置的算法依赖这两个值', async () => {
     ready('src/app.ts', { kind: 'text', content: 'a\n' });
     await waitFor(() => expect(container.querySelectorAll('pre')).toHaveLength(2));
@@ -207,13 +183,11 @@ describe('改动标记', () => {
     ready('a.ts', { kind: 'text', content: 'a\nb\nc\nd\ne\nf\n' });
     await waitFor(() => expect(marks()).toHaveLength(3));
     const [added, modified, deleted] = marks();
-    // 挂在行号 `<pre>` 里：它 sticky，横向滚时标记跟着行号槽留在左边
     expect(added?.parentElement).toBe(container.querySelector('pre'));
     expect(added?.dataset.mark).toBe('added');
     expect(added?.style.top).toBe('8px');
     expect(added?.style.height).toBe('40px');
     expect(modified?.style.top).toBe('68px');
-    // 删除点是三角，中线压在第 5、6 行之间那条线上（8 + 5 × 20 − 4）
     expect(deleted?.style.top).toBe('104px');
     expect(deleted?.style.height).toBe('');
     expect(added?.getAttribute('class')).toContain('bg-editor-gutter-added-background');
@@ -237,7 +211,6 @@ describe('改动标记', () => {
 });
 
 describe('自动换行', () => {
-  /** 一行一个元素：行号格与代码格同住一行。 */
   const rows = () => [...(container.querySelector('.leading-5')?.children ?? [])] as HTMLElement[];
   const marks = () => [...container.querySelectorAll<HTMLElement>('[data-mark]')];
   const band = () => container.querySelector<HTMLElement>('[data-reveal-line]');
@@ -257,10 +230,8 @@ describe('自动换行', () => {
   it('一行一个元素、行号与代码同住一行；不套 w-max，代码格会折行', async () => {
     ready('a.ts', { kind: 'text', content: 'const x = 1;\n\nconst y = 2;\n' });
     await waitFor(() => expect(container.textContent).toContain('const y = 2;'));
-    // `max-content` 下一行都折不了
     expect(wideBox()?.classList.contains('w-max')).toBe(false);
     expect(container.querySelector('pre')).toBeNull();
-    // 末尾那个换行不算一行，空行照样占一行
     expect(rows().map((row) => row.firstElementChild?.textContent)).toEqual(['1', '2', '3']);
     const code = rows()[0]?.lastElementChild;
     expect(code?.classList.contains('whitespace-pre-wrap')).toBe(true);

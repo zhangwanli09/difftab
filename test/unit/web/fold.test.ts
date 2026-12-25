@@ -1,9 +1,3 @@
-// 没改的行怎么折（`foldHunks()`）。纯函数，不碰 DOM。
-//
-// **最要紧的那条是两种补丁折出来逐段相同**：3 行上下文时折叠位置由 hunk 头算，整份上下文时由前端
-// 重开窗。两边差一行，点下去那一刻整页跳一下、且点开的不是用户点的那段。补丁由 `diff` 包按
-// `context` 生成——它与 git 的 `-U3 --inter-hunk-context=0` 同一个并段规则（相隔不超过 2×3 行即并）。
-
 import { createTwoFilesPatch } from 'diff';
 import { describe, expect, it } from 'vitest';
 import { DIFF_CONTEXT_LINES } from '../../../src/server/shared/protocol';
@@ -12,7 +6,6 @@ import { parsePatch } from '../../../src/web/diff/parse';
 
 const text = (lines: readonly string[]) => (lines.length ? `${lines.join('\n')}\n` : '');
 
-/** 两个版本之间的补丁，按 `context` 行上下文；`full` 即整份文件。 */
 const patchOf = (before: readonly string[], after: readonly string[], full: boolean) =>
   createTwoFilesPatch('a/f.txt', 'b/f.txt', text(before), text(after), '', '', {
     context: full ? Number.MAX_SAFE_INTEGER : DIFF_CONTEXT_LINES,
@@ -21,7 +14,6 @@ const patchOf = (before: readonly string[], after: readonly string[], full: bool
 const fold = (before: readonly string[], after: readonly string[], full: boolean) =>
   foldHunks(parsePatch(patchOf(before, after, full))[0] ?? [], full);
 
-/** 只留形状：可见那几段的行（旧行号/新行号），折叠段的身份与行数。 */
 const shapeOf = (blocks: ReturnType<typeof fold>) =>
   blocks.map((block) =>
     block.kind === 'gap'
@@ -42,14 +34,7 @@ describe('3 行上下文的补丁', () => {
     const blocks = fold(before, after, false);
     expect(
       blocks.map((b) => (b.kind === 'gap' ? [b.id, b.count, b.lines.length] : 'lines')),
-    ).toEqual([
-      [1, 1, 0],
-      'lines',
-      [9, 1, 0],
-      'lines',
-      // 尾部上下文恰好 3 行：末尾可能还有东西，数不出来
-      [17, null, 0],
-    ]);
+    ).toEqual([[1, 1, 0], 'lines', [9, 1, 0], 'lines', [17, null, 0]]);
   });
 
   it('尾部上下文不足 3 行即已到文件末尾，不画最后那一段', () => {
@@ -95,7 +80,6 @@ describe('整份上下文的补丁', () => {
   });
 
   it('两种补丁折出来逐段相同（随机改动；末尾那一段 3 行上下文时没有行数，只比身份）', () => {
-    // 伪随机、固定种子：失败时可复现
     let seed = 7;
     const random = () => {
       seed = (seed * 1103515245 + 12345) % 2 ** 31;
@@ -106,17 +90,15 @@ describe('整份上下文的补丁', () => {
       const after: string[] = [];
       for (const line of before) {
         const roll = random();
-        if (roll < 0.04) continue; // 删
-        if (roll < 0.08)
-          after.push(`${line}!`); // 改
+        if (roll < 0.04) continue;
+        if (roll < 0.08) after.push(`${line}!`);
         else after.push(line);
-        if (random() < 0.03) after.push(`new ${line}`); // 插
+        if (random() < 0.03) after.push(`new ${line}`);
       }
       const hunks = shapeOf(fold(before, after, false));
       const full = shapeOf(fold(before, after, true));
       const last = hunks.at(-1);
       if (last && 'gap' in last && last.count === null) {
-        // 整份上下文回来后它要么有了行数，要么消失（恰好 3 行就到了末尾——「点了个空」）
         hunks.pop();
         const tail = full.at(-1);
         if (tail && 'gap' in tail && tail.gap === last.gap) full.pop();

@@ -1,8 +1,3 @@
-// `Changes` 档里的两个分区：折叠、分隔条的键盘 / 双击 / aria，以及「`History` 折着就不取」。
-//
-// **拖动本身与两块真的按比例分高度归肉眼**：happy-dom 没有布局引擎，`flex-basis` 不生效、
-// `getBoundingClientRect` 回 0。能自动化的是比例的夹界、交给 CSS 的那串样式，与按键之后的取值。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RepoState } from '../../../src/server/shared/protocol';
@@ -26,14 +21,12 @@ let container: HTMLElement;
 beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
-  // 提交列表那一趟用例里不需要真回来
   vi.stubGlobal(
     'fetch',
     vi.fn(() => new Promise(() => {})),
   );
 });
 
-// 模块级 signal 会跨用例串味
 afterEach(() => {
   render(null, container);
   container.remove();
@@ -62,7 +55,6 @@ describe('比例', () => {
     expect(panePercent.value).toBe(PANE_MIN_PERCENT);
     setPanePercent(100);
     expect(panePercent.value).toBe(PANE_MAX_PERCENT);
-    // 取到一位小数：读屏念出来的不该是一长串小数
     setPanePercent(42.345);
     expect(panePercent.value).toBe(42.3);
   });
@@ -99,7 +91,6 @@ describe('两个分区', () => {
     const before = body();
     header('History').click();
     await waitFor(() => expect(body().classList.contains('hidden')).toBe(true));
-    // Changes 那块照常
     expect(header('Changes').closest('h2')?.nextElementSibling?.classList.contains('hidden')).toBe(
       false,
     );
@@ -108,8 +99,6 @@ describe('两个分区', () => {
     expect(body()).toBe(before);
   });
 
-  // 撑满分区是居中成立的前提：宿主是块盒，少了 `h-full` 不报错，只是 `Loading…` 贴回左上、
-  // 首次加载失败时跳到正中。happy-dom 没有排版引擎，能钉的只有类名
   it('Changes 那块的占位居中，且撑满分区', () => {
     const placeholder = header('Changes').closest('h2')?.nextElementSibling?.querySelector('p');
     expect(placeholder?.textContent).toBe('Loading…');
@@ -149,8 +138,6 @@ describe('两个分区', () => {
 });
 
 describe('History 看得见时才取', () => {
-  // 立刻失败而不是永远挂着：提交列表同一时刻只有一次在途（`singleFlight`），上一个用例里挂着不回来
-  // 的那趟会让下一个用例的请求直接搭上它、一趟都不新发
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
@@ -181,7 +168,6 @@ describe('History 看得见时才取', () => {
     historyCollapsed.value = true;
     repoState.value = STATE;
     render(<App />, container);
-    // 给 effect 一个跑的机会，再断言它没发
     await waitFor(() => expect(header('History')).toBeDefined());
     expect(commitCalls()).toBe(0);
 

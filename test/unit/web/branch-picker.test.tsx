@@ -1,6 +1,3 @@
-// 分支列表：从状态条打开、过滤、键盘走动、选中即复制、关掉后焦点回到那枚按钮。fetch 与剪贴板一律
-// 打桩——这里钉的是「选中」只有复制这一种含义，以及两条看不出来的失误：活动项越界与焦点丢回 body。
-
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BranchState, RefEntry } from '../../../src/server/shared/protocol';
@@ -68,7 +65,6 @@ describe('BranchPicker', () => {
     expect(texts[1]).not.toContain('branches');
     expect(texts[2]).toContain('remote branches');
     expect(texts[3]).toContain('tags');
-    // main 那一项多一枚图标（✓），feature/login 只有分支那一枚
     expect(options()[0]?.querySelectorAll('svg')).toHaveLength(2);
     expect(options()[1]?.querySelectorAll('svg')).toHaveLength(1);
   });
@@ -77,7 +73,6 @@ describe('BranchPicker', () => {
     await open();
     const option = options()[0];
     expect(titleOf(0)).toBe('main\ntip of main\nAda • aaaaaaa');
-    // 详情只在 sr-only 里出现、不含名字（行里已有）：可访问名称里有它，看得见的那一行里没有
     const hidden = option?.querySelector('.sr-only');
     expect(hidden?.textContent).toBe('tip of main\nAda • aaaaaaa');
     expect(option?.textContent?.replace(hidden?.textContent ?? '', '')).not.toContain(
@@ -114,7 +109,6 @@ describe('BranchPicker', () => {
     await open();
     press('ArrowUp');
     await waitFor(() => expect(options()[3]?.getAttribute('aria-selected')).toBe('true'));
-    // 连按、中间不等重画：活动项按 signal 算，不按渲染时的闭包
     for (const _ of [1, 2, 3]) press('ArrowDown');
     press('Enter');
     expect(writeText).toHaveBeenCalledWith('origin/main');

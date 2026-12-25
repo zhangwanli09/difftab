@@ -1,7 +1,3 @@
-// 提交历史：`log` 的解析与锚点分页、`--name-status -z` 的三段重命名、第一父与根提交、提交里
-// 单个文件的补丁与图片两侧。对真实 git 跑（`history` fixture）——解析器的结构与「对比端是谁」都
-// 只有真仓库能证伪。
-
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,7 +41,6 @@ beforeAll(async () => {
   repo = await locateRepo(root);
 });
 
-/** HEAD 此刻的完整 sha。 */
 const headOf = (cwd: string) =>
   execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
 
@@ -53,7 +48,6 @@ afterAll(() => {
   rmSync(dest, { recursive: true, force: true });
 });
 
-/** 提交主题 → 完整 sha。 */
 function shaOf(subject: string): string {
   const out = execFileSync('git', ['log', '--format=%H %s'], { cwd: root, encoding: 'utf8' });
   const line = out.split('\n').find((l) => l.slice(41) === subject);
@@ -115,7 +109,6 @@ describe('listCommits——锚点分页', () => {
   test('第二页钉在锚点上：之后再提交也不与第一页重叠', async () => {
     const first = await listCommits(root, { skip: 0 });
     const anchor = first.head as string;
-    // 用一个临时克隆模拟「翻页之间 agent 又提交了一次」，不动共享的 fixture
     const clone = join(dest, 'history-clone');
     execFileSync('git', ['clone', '--quiet', root, clone]);
     execFileSync(
@@ -175,8 +168,6 @@ describe('listCommits——锚点分页', () => {
   });
 
   test('正文里夹着 NUL：git 在 NUL 处截断，之后的记录照样六段一条、不错位', async () => {
-    // `git commit` 拒绝含 NUL 的说明，只有手造对象才有；造一条 NUL 之后正好是一个 sha 的，
-    // 若 git 不截断，那个 sha 会被当成下一条记录的开头
     const clone = join(dest, 'history-nul');
     execFileSync('git', ['clone', '--quiet', root, clone]);
     const git = (args: string[], input?: string) =>
@@ -223,7 +214,6 @@ describe('listCommits——锚点分页', () => {
 
 describe('listIncoming——上游有、HEAD 走不到的', () => {
   test('只列上游那一侧：分叉时 HEAD 那侧的提交与共同祖先都不在里面', async () => {
-    // `side` 从 `recolor png` 分出去，`main work` 是之后主线上的那一条
     const page = await listIncoming(root, {
       head: shaOf('side work'),
       upstream: shaOf('main work'),
@@ -405,7 +395,6 @@ describe('不是根提交的「没有父」', () => {
   test('HEAD 指着一个读不出来的提交：是错误，不是「没有提交」', async () => {
     const broken = join(dest, 'history-broken');
     execFileSync('git', ['clone', '--quiet', root, broken]);
-    // `update-ref` 不肯指向不存在的对象，直接写 HEAD 文件——与中断的 fetch 留下的形态一样
     writeFileSync(join(broken, '.git', 'HEAD'), `${'f'.repeat(40)}\n`);
     await expect(listCommits(broken, { skip: 0 })).rejects.toThrow(/cannot be read/);
   });

@@ -1,6 +1,3 @@
-# lefthook 的 postinstall 写入 git hooks。`allowBuilds` 放行该脚本，
-# `strictDepBuilds: true` 让漏列的脚本触发安装失败。CI 同时检查安装成功与钩子存在。
-
 pre-commit:
   parallel: true
   jobs:
