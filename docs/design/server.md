@@ -59,7 +59,7 @@
 
 **后端零 dev 分支**：Vite dev server 撞上 Host、Origin、token 三道门时，解法一律放在 dev server 的代理层（改写 `Host` / `Origin`、注入 cookie），**后端不得为此新增任何环境变量或分支**——那等于把正面防御做成一个可被误开的开关。
 
-**已知边界：URL 里的 token 会经过命令行 argv，同机其他用户可见。** 三条拉起浏览器的命令只能从 argv 收 URL。接受它的依据是窗口只有几十毫秒、且攻击者要已在本机以另一用户紧循环轮询；唯一真正关掉它的改法是一次性交换码，而探活复用那条路上重拼 URL 的是另一个进程、手上只有长期 token。
+**已知边界**。启动浏览器时 URL 经命令行参数传递，同机其他用户可能看到令牌。[macOS 实测](../decisions/security.md)只捕获到短暂窗口，[Linux 桌面仍待验](../gates.md#桌面验收)。复用实例的 CLI 进程依赖注册表里的长期令牌重建 URL。
 
 ## 后端接口契约
 
@@ -85,12 +85,12 @@
 | `GET /api/events` | SSE | 事件 `change` / `heartbeat`；空闲退出以本端点的连接数判定 |
 | `GET /api/instance` | `{ repoRoot, pid }` | 探活复用**唯一**的消费者 |
 
-**协议类型**（git 判据在 [`git.md`](git.md)）：
+**协议类型**见 [protocol.ts](../../src/server/shared/protocol.ts)，以下记录字段语义。
 
 - `FileEntry { path; oldPath?; kind: 'tracked' | 'untracked'; staged; unstaged; conflicted? }`——**`conflicted` 是「这条来自 `u` 记录」这一事实本身**，不从状态位推：`DD` / `AA` 都不是 `U`，归属留给前端等于让它重写一遍 porcelain 的记录类型。
 - `BranchState { head; detached; upstream: null | { name; ahead; behind }; oid?; operation? }`——`oid` 是 HEAD 指向的提交（缺省即未出生），前端拿它判提交列表要不要重取。**`upstream: null` 即「无上游」**，编码进类型前端就漏不掉；`name` 供 History 在 `/api/refs` 里找上游。`operation` 缺省即没有进行中的操作。
 - `DiffPayload` 为判别联合：`text` / `binary` / `image { old, new }` / `too-large { size, reason: 'size' | 'lines' }` / `untracked-text`。
-  - **`text` 带 `full: boolean`**：`true` 即补丁带着整份文件作上下文。它回答的是「这份补丁是什么」，不是「请求里问了什么」——`fullContext=1` 过不了闸时后端退回 3 行上下文并给 `false`（判据在 [`git.md`](git.md)），前端只认这个字段，不拿自己发出去的参数推。`untracked-text` 不带：它按构造就是整份文件。
+  - **`text` 带 `full: boolean`**：`true` 即补丁带着整份文件作上下文。它回答的是「这份补丁是什么」，不是「请求里问了什么」——`fullContext=1` 过不了闸时后端退回 3 行上下文并给 `false`（判据在 [补丁设计](diff.md)），前端只认这个字段，不拿自己发出去的参数推。`untracked-text` 不带：它按构造就是整份文件。
   - **开关值只认 `1`、其余值 400**，与 `/api/search` 的 `case` / `word`（非 `1` 即关）刻意不同：唯一的调用方是前端，写成 `true` 的笔误在宽松解析下是一个静默不生效的开关。
   - **`too-large` 必须带 `reason`**：两个触发口，只带 `size` 时行数那一路可能只有几百 KB，前端会说出「文件过大（0 MB）」。
   - **`size` 只用于展示，可以是 0**（已删除的文件）：前端此时不显示体积，不编一个数出来。
@@ -100,7 +100,7 @@
 - `repoName: string`——工作区根目录的 **basename**，回答「这个标签属于哪个项目」的最小一份；**不复用 `InstanceInfo.repoRoot`**。空串即根目录没有 basename，显示什么归前端。
 - `TreeEntry { name; path; kind: 'directory' | 'file'; ignored }` 与 `TreePayload { path; entries }`——`path: ''` 即仓库根。**`ignored` 由后端给**：前端没有 `.gitignore` 的语义。一次只回一层。
 - `FilePayload` 为判别联合：`text { content; preview?; markdown? }` / `symlink { target }` / `binary` / `image { size, version }` / `too-large { size, reason }`。**`symlink` 单独成一支**：「这是一个指向 X 的链接」与「这是 X 的内容」是两句话。`preview { size; version }` 与 diff 那侧同一条口径，只在 `.svg` 上出现。`markdown: true` 只在 `.md` / `.markdown` 上出现，缺省即不可渲染；前端只认这个字段，不判扩展名。
-- `CommitSummary { sha; parents; author; time; subject }`、`CommitPage { head; commits; hasMore }`、`IncomingPage { commits; hasMore }`、`CommitDetail { …CommitSummary; files; shallow? }`、`CommitFileEntry { path; oldPath?; status: 'A' | 'M' | 'D' | 'R' | 'T' }`：
+- `CommitSummary { sha; parents; author; time; subject; body }`、`CommitPage { head; commits; hasMore }`、`IncomingPage { commits; hasMore }`、`CommitDetail { …CommitSummary; files; shallow? }`、`CommitFileEntry { path; oldPath?; status: 'A' | 'M' | 'D' | 'R' | 'T' }`：
   - **`sha` 与 `head` 都是完整对象名**，前端原样回传，截断只是展示。
   - **`shallow`** 即浅克隆边界：`files` 为空不代表「没改东西」。**`head: null` 即空仓库**。
   - **`time` 是作者时间的 Unix 秒**，只带作者不带提交者——回答的是「谁写的、什么时候写的」。

@@ -1,36 +1,10 @@
-# 架构边界、工具链与只读性验证
-
-> 本文的工具链部分为**开发期依赖**，不进 `dependencies`、不随 npm 包分发给用户，不改变「运行时只用 Node 标准库」这条约束（见 [`server.md`](server.md)）。被排除的做法与实测证据见 [`../decisions/security.md`](../decisions/security.md) 与 [`toolchain.md`](../decisions/toolchain.md)，门禁见 [`../gates.md`](../gates.md)。
+# 架构、只读验证与构建
 
 ## 架构总览
 
-数据流一句话：**CLI 定位仓库并拉起 HTTP server → 浏览器经 HTTP 拿只读数据、经 SSE 收变更通知 → server 把请求转给 git 封装层与文件监听层**。产品代码内不存在其他方向的调用。
+[CLI](server.md) 定位仓库并启动 HTTP 服务。浏览器通过 HTTP 读取数据，通过 SSE 收到变更通知。HTTP 层统一校验请求，再调用 [Git](git.md) 和[监听](watch.md)模块。
 
-**模块级目录结构**（只定「哪类东西放哪个模块」，不定文件切分）：
-
-```
-bin/difftab.js       版本守卫 + 动态 import，手写 JS，不参与构建
-src/server/
-  cli/                 参数解析、仓库定位与前置检查、拉起浏览器、单实例注册表
-  http/                node:http server、路由、三道校验、dist/web 静态托管
-  git/                 唯一的 git 子进程出口：status / diff / numstat 调用与解析；
-                       worktree.ts 是它们共同的底座（仓库边界、读一个文件的分类与两道闸）
-  watch/               三档监听 + debounce + 轮询兜底
-  shared/              前后端共用的协议类型
-src/web/
-  brand/               logo 的几何（纯 JS，组件与 scripts/logo.mjs 共用同一份）
-  components/          变更列表、分支状态、diff 容器
-  diff/                补丁解析（diff2html 深导入，前端唯一可 import 它的目录）、配对、高亮 + hljs 语言注册
-  state/               signals
-  styles/              app.css / vscode-theme.css / hljs-theme.css
-test/unit/             Vitest，跑 TS 源码
-test/smoke/            纯 JS，跑 dist/ 产物（含只读性两层验证）
-test/fixtures/         测试仓库生成脚本
-scripts/               bench:startup、size 等门禁
-site/                  官网：一张静态页 + 独立的 vite config，与产品代码互不 import
-```
-
-**依赖方向**（单向，可静态断言）：`bin → server/cli → server/http → {server/git, server/watch}`。`src/web` 除 `server/shared/` 外**不得 import `src/server` 下任何模块**；`server/git` 与 `server/watch` **不得反向 import `http` / `cli`**。
+依赖方向为 `bin → server/cli → server/http → {server/git, server/watch}`，前端只引用 `server/shared` 中的协议。模块归属或依赖方向变化时先更新本节。官网独立构建，见[官网与品牌](site.md)。
 
 ### 四条边界不变式
 
@@ -43,19 +17,16 @@ site/                  官网：一张静态页 + 独立的 vite config，与产
 
 前三条中 import 方向那半由 `biome.json` 的 `noRestrictedImports` 静态拦截，随 `pnpm lint` 一起跑。**但 lint 只看 import 说明符**，换个拿到 `child_process` 的方式就绕过去了——红线仍是红线。每个受限目录的 patterns 必须**自带全部条目**：Biome 的 overrides 对同一规则是替换而非合并，靠后一条覆盖同一文件时，前一条的 patterns 会整个失效。`scripts/` 与 `test/` 不在管辖范围内——它们本来就要起子进程。
 
-**本节的修改边界**：只定模块归属与依赖方向，**不定文件切分**——文件级清单会随实施推进立刻过期，而模块边界稳定且正是门禁所依赖的东西。新增或拆分文件不必改本文；**改变模块归属、依赖方向，或上述任一不变式，才须先改这里**。
-
 ## 只读性的验证方式
 
 「零写操作」是产品核心承诺，需要能自动化证伪，而不是靠人工审查代码。**「前后 `git status` 比对」强度不足**——它发现不了写进 `.git/` 但不改变 status 输出的操作（意外触发 gc、写 index、创建对象）。因此采用两层验证，均纳入 CI 门禁。
 
 ### 第一层 · 主门禁（`test/smoke/readonly.test.js`）
 
-测试期间用 git 自带的 **`GIT_TRACE=<绝对路径>`** 记录产品发出的每一次 git 调用（含完整参数），断言子命令只出现在只读白名单（`status` / `diff` / `rev-parse` / `ls-files` / `check-ignore` / `cat-file` / `log` / `for-each-ref` / `grep` / `version`）。
+测试期间用 git 自带的 **`GIT_TRACE=<绝对路径>`** 记录产品发出的每一次 git 调用（以 trace 保留的参数为准），断言子命令只出现在只读白名单（`status` / `diff` / `rev-parse` / `ls-files` / `check-ignore` / `cat-file` / `log` / `for-each-ref` / `grep` / `version`）。
 
-- **不用「PATH 上放一个 fake git wrapper」**：那要求一个 Windows 认得的可执行文件，而 Node 自 20.12 起不带 `shell` 就**拒绝 spawn `.cmd` / `.bat`**；退而把 node 二进制装成 `git` 时，node 自己的 CLI 解析会先把参数吃掉一截，记到的「完整子命令」是错的。`GIT_TRACE` 三端同一套写法。
-- `GIT_TRACE` 反而多覆盖一层：git **内部**再起的子进程（自动 gc 之类）同样入账，而那正是「写进 `.git/` 但不改变 status 输出」的典型。
-- **必须同时断言「确实记到了东西」**：环境变量没传下去、路径给成相对的、产品换了个不经封装层的方式调 git，都会让白名单断言对着一个**空数组**通过。**假绿的只读门禁比没有门禁更糟**，因此完整流程跑完后，日志里必须见到 `status` / `diff` / `rev-parse` / `ls-files` / `check-ignore` / `cat-file` / `log` / `grep`。
+- trace 也会记录 Git 启动的子进程。Windows 上 PATH 包装器的参数失真与 trace 的记录格式见[实测](../decisions/security.md)。
+- 必须断言关键命令实际出现，防止空日志通过。扩展调用路径时同步更新 [runFullFlow](../../test/smoke/helpers.js) 和[白名单断言](../../test/smoke/readonly.test.js)。
 
 ### 第二层 · `.git` 没被动过（`test/smoke/readonly-git-dir.test.js`）
 
@@ -68,24 +39,11 @@ site/                  官网：一张静态页 + 独立的 vite config，与产
 
 ### 唯一的非 git 子进程豁免
 
-拉起浏览器（`open` / `cmd /c start ""` / `xdg-open`）不经过 git 封装层、`GIT_TRACE` 也记不到，因此需在测试里**单独断言**：产品代码中除 git 封装层外只存在这一处 `child_process` 调用，且被调命令来自这三者的固定映射、参数只有 URL 一项。**该静态断言查的是相等而非「没有多余的」**——只查多出来的一半时，两处调用点双双改名会让白名单静默变成空表。CI 里该调用需可通过环境变量关闭，避免每次跑测试都弹出浏览器。
+拉起浏览器（`open` / `cmd /c start ""` / `xdg-open`）不经过 git 封装层、`GIT_TRACE` 也记不到，因此需在测试里**单独断言**：产品代码中除 git 封装层外只存在这一处 `child_process` 调用，且被调命令来自这三者的固定映射、参数只有 URL 一项。**该静态断言查的是相等而非「没有多余的」**——只查多出来的一半时，两处调用点双双改名会让白名单静默变成空表。CI 里该调用需可通过 `--no-open` 关闭，避免每次跑测试都弹出浏览器。
 
-## 工具链
+## 测试环境
 
-| 位置 | 选型 | 理由 |
-|---|---|---|
-| 包管理器 | pnpm | 严格 node_modules（不扁平化）+ 内容寻址存储 |
-| 构建 | Vite（Rolldown / Oxc） | Rolldown 已为默认 bundler |
-| 语言 | TypeScript（**仅 `--noEmit` 类型检查**） | 本项目不需要 declaration emit，转译交给 Vite / tsdown。**二进制名是 `tsc`**——`tsgo` 是预览包的名字，稳定版并入主包后已回归 `tsc` |
-| 前端框架 | Preact + @preact/signals | 见 [`web.md`](web.md) |
-| 样式 | Tailwind v4 + `@tailwindcss/vite` | 见 [`web.md`](web.md) |
-| 后端打包 | tsdown（Rolldown 系） | 与 Vite 同引擎，产出单文件 ESM |
-| 格式化 / lint | Biome | 一个二进制覆盖 format + lint + import 排序，一份配置 |
-| git hooks | lefthook | 单 YAML，不需要额外的 lint-staged |
-| 测试 | Vitest + `node:test` | 分层用途见下方 CI |
-| DOM 测试环境 | happy-dom | 只给 `src/web` 的渲染路径用，按目录分环境 |
-
-**DOM 测试环境**：几条「违反后不报错、只是静默出错」的约束——上下文行被高亮两遍再交织产生嵌套重复 span、漏注册 `plaintext` 炸掉整个 diff 视图、词级标记丢了只剩整行底色——**都只有在真实 DOM 上跑一遍才断言得了**。选 happy-dom 而非 jsdom：纯 JS、无原生依赖、启动快，本项目只需要 `innerHTML` 与属性/class 断言这一档能力。
+DOM 渲染用例检查高亮标签嵌套、`plaintext` 兜底和词级标记。布局与视觉效果另做[桌面验收](../gates.md#桌面验收)。
 
 - **环境按目录分，不全局开**：`test/unit/web/` 用 happy-dom，`test/unit/server/` 保持 node。给后端用例套一层 DOM 全局，是把「前端拿不到也不该拿到 Node API」那条边界反向捅一刀。
 - **落地方式是 Vitest 的 `projects`，不是 `environmentMatchGlobs`**——后者在 Vitest 4 已被移除，**因此 include 是几条具体路径**。放到 `test/unit/` 底下或第三个子目录里的用例**不属于任何 project、压根不会被跑，且套件照常全绿**；它同样不在 `tsconfig.server.json` / `tsconfig.web.json` 任一份的 include 里，`pnpm typecheck` 也看不见它（两份的 `moduleResolution` 与 `lib` 不同，一个文件不能被两边同时收）。`test/unit/server/test-layout.test.ts` 钉着这条：它直接 import `vitest.config.ts` 把 include 编成正则（不抄目录白名单），所以加 project 不必同步任何清单。
@@ -98,7 +56,7 @@ site/                  官网：一张静态页 + 独立的 vite config，与产
 - `pnpm-lock.yaml` 入库，所有非交互安装用 `pnpm install --frozen-lockfile`。
 - **严格 node_modules 是资产不是障碍**：禁 `shamefullyHoist` / `nodeLinker: hoisted`。任何被 import 的包必须由我们自己声明：`diff`（词级差异）因此进了 `devDependencies`，钉在与 diff2html 解析到的那份相同的版本上，产物里只有一份——**升级 diff2html 或 `diff` 时用 `pnpm why diff` 核一下仍是一份**，分成两份不报错，只是产物多带一份同名库；diff2html 剩下的传递依赖 `@profoundlogic/hogan` **我们的代码与配置不得直接引用**。
 - **依赖的生命周期脚本默认不执行**：需要执行的包必须显式列进 **`allowBuilds`**（已知 `lefthook`——它靠安装后脚本把 git hooks 写进 `.git/hooks`，脚本没跑时 hooks 静默没装、提交前检查全线失效）。漏列时让 install 以非零退出的是 **`strictDepBuilds`**——默认 `true`，仍**显式写进 `pnpm-workspace.yaml`、由 CI 查这一行**：漏列的若不是 lefthook，它是唯一会响的东西，设成 `false` 就退回「安装照常成功、脚本被静默跳过」。判据是两条并列：**安装以 0 退出** + 钩子文件实际存在（不用 `pnpm ignored-builds`，实测见 [`toolchain.md`](../decisions/toolchain.md)）。**只看钩子文件会在 CI 上假红**（lefthook 的 postinstall 检测到 `CI` 就跳过 `lefthook install`），故 CI 的安装步骤必须设 `LEFTHOOK=1`。
-- **`test/fixtures/` 的生成脚本与 `scripts/` 下的门禁脚本保持零依赖纯 JS。** 这样 matrix 可直接用 Node 生成测试仓库、检查冷启动。脚本入口见 [`package.json`](../../package.json)，各门禁的运行位置见 [门禁表](../gates.md#门禁--它挡住哪条静默故障)。
+- **`test/fixtures/` 的生成脚本与 `scripts/` 下的门禁脚本保持零依赖纯 JS。** 这样 matrix 可直接用 Node 生成测试仓库、检查冷启动。脚本入口见 [`package.json`](../../package.json)，各门禁的运行位置见 [门禁表](../gates.md#按改动选择检查)。
 
 ## 产物结构与 TypeScript 配置
 
@@ -116,41 +74,14 @@ src/web/**.tsx    →   vite   → dist/web/{index.html, app.js, app.css}   固�
 
 ## Dev server 与安全校验的交互
 
-Vite dev server 在 `localhost:5173`，后端在 `127.0.0.1:<随机端口>`，三道校验全部在 `vite.config.ts` 的 proxy `configure` 钩子里解决，**后端零 dev 分支**：
-
-- `changeOrigin: true` → `Host` 头改写为后端的 `127.0.0.1:<port>`
-- `configure` 中把 `Origin` 头重写为后端自身 origin
-- `configure` 中从 `os.tmpdir()` 的单实例注册表读出 port 与 token，注入 `Cookie` 头
-
-**两个进程都从 difftab 仓库根启动**，Vite 按自己的工作目录查注册表。**后端重启后重启 Vite**，重新读取端口与 token。
+按[开发环境](../../CONTRIBUTING.md#setting-up)依次启动后端与 Vite。[开发代理](../../vite.config.ts) 在启动时按工作目录读取注册表。`/api` 请求用 `changeOrigin` 改写 Host，并在 `proxyReq` 中改写 Origin、注入对应端口的 Cookie。后端始终执行同一套校验。
 
 ## CI 分层
 
-`tsdown` 要求 Node `^22.18 || >=24.11`、Vite 要求 `>=22.12`，均高于产品运行时下限 22.0.0，因此 CI 必须拆成两层。**矩阵作业测的是用户真正拿到的产物，而非 TS 源码。**
+构建工具对 Node 的要求高于产品运行下限。[CI](../../.github/workflows/ci.yml) 在一个环境构建，同一份产物跨平台验证。[门禁表](../gates.md#按改动选择检查)列出具体检查。
 
-1. **build 作业**（当前的 Active LTS）：`pnpm/action-setup` → `actions/setup-node`（`cache: 'pnpm'`）→ `pnpm install --frozen-lockfile` → `biome ci` → `tsc --noEmit` → `vitest run` → 构建 → 体积门禁 → 上传 `dist/` artifact。**`pnpm/action-setup` 必须排在 `actions/setup-node` 之前**，否则后者的 `cache: 'pnpm'` 找不到 pnpm 可执行文件。
-   - **LTS 交替时跟着换，且与 inotify-quota 作业、`release.yml` 的 publish 作业三处一起换**：build 落后一档时，只在新 Node 上红的东西只有贡献者本机看得见；publish 由 `prepublishOnly` 重新构建，三处漂开时发出去的就不是 gates 验过的那个构建环境，而漂开本身不会让任何作业变红。由 `test/unit/server/ci-node-version.test.ts` 钉住：它读两份 workflow，断言三处的 `node-version` 是同一个字面量。**不另设 `.nvmrc` 之类的共享版本文件**，免得根目录多一份容易被误读成运行时下限的东西（运行时下限只有 `engines.node` 一处，见 [`server.md`](server.md)）。matrix 作业不在此列，三档版本是另一回事。
-   - **这个版本必须让 Linux 判到监听 A 档**（≥ 24.14.0，见 [`watch.md`](watch.md)）：inotify-quota 作业验的是递归 watch 耗尽配额后的降级，判到 C 档时一个递归 watch 都不建，脚本打印 SKIP 后以 0 退出，这道门禁照样变绿，却什么都没验到。同一条用例按 `tier.ts` 的判档逻辑断言这一点。
-2. **matrix 作业**（Node **22.0.x** / 24 / 26 × macOS / Windows / Linux）：下载 `dist/` artifact，**完全不执行安装、也不需要 pnpm**，用 `node --test` 直接打到纯 JS 冒烟套件文件（不经 `package.json` 的 script）。**不得改成「装一点点」**（如 `pnpm install --prod`）——那一装，测的就不再是用户拿到的那个东西。
-   - `node --test` 在一个文件都没匹配上时是 **0 用例、exit 0**。因此本档必须断言 `readonly.test.js` / `readonly-git-dir.test.js` **确实进了这次调用的参数**：由这一步的 bash 把 `test/smoke/*.test.js` 展开成数组、点名检查、再把**同一个数组**原样传给 `node --test`（因此本步骤是 `shell: bash`）。这条点名同时覆盖了「文件还在不在原处」，build 档不另设存在性检查。**只数用例总数顶不了这条**（被任何别的文件满足）；**按 junit reporter 的 `file=` 属性点名也顶不了**——下限档 Node 22.0.0 的 junit reporter 不写它。
-   - **体积门禁不进本档**：matrix 下载的是同一份 `dist/`，字节完全相同，再跑 9 遍不增加覆盖，反而引入方差——gzip 输出长度取决于各 Node 大版本自带的 zlib，贴着预算的行会只在某一个 Node 上红。
-3. **old-node-guard 作业**（Node 20，即**低于下限**；ubuntu + windows 两档）：不下载产物，直接 `node bin/difftab.js`，断言 exit 1 + 打印友好提示 + stderr 无 `SyntaxError` + stdout 为空。单列一档是因为守卫要防的是**解析期**失败，在 22+ 上永远测不到；冒烟里那条按语法逐条列举的正则清单只是替身，`catch {}`、class 静态块等一律漏网。**取 stderr 必须经管道**——文件重定向在 Windows 上是同步写、恒绿。不列 macOS：提示丢不丢只在 Windows 上看得见。
-4. **冒烟测试不得依赖 `node:test` 的顶层 `before()` / `after()`**：下限档 Node 22.0.0 的 runner **不等顶层异步 `before()` 完成就开跑该文件的用例**，`after()` 同样提早触发。准备工作要写成记忆化的 Promise、由各用例自己 `await`。这条只在下限档红，24 / 26 全绿——正是 matrix 要有一档真跑在下限上的理由。
-
-## 官网（`site/`）
-
-一张英文静态页，由 Vercel 的 Git 集成构建并部署到 `difftab.vercel.app`。PR 出 preview 部署，main 出 production。构建配置在仓库根的 `vercel.json`，Vercel 控制台负责连仓库。
-
-本地开发用 `pnpm site:dev`。验证部署产物先跑 `pnpm site:build`，再用 `pnpm exec vite preview --config site/vite.config.ts` 打开。
-
-- **官网的构建检查是 Vercel 部署挂在 PR 上的那条状态检查，不得并进 `ci.yml`**：`ci.yml` 会被 `release.yml` 在 release commit 上复跑，并进去等于官网红了挡发版。没有 PR 上这道时 CI 全绿合进 main、部署才失败，线上静默停在上一版。**fork 来的 PR 受 Vercel 的 Git Fork Protection 约束，维护者在 Vercel 上授权后才构建**——未授权时那条检查根本不出现，不是绿，合并前要看一眼它在不在。
-- **`vercel.json` 里四个键不能交给默认值**：`framework` 必须是 `null`（即 Other）——devDependencies 里有 vite，探测会认成 Vite 预设，去跑产品那份 `pnpm build`、拿 `dist/` 当站点；`buildCommand` / `outputDirectory` 因此显式指向 `site:build` / `site/dist`；`installCommand` 显式带 `--frozen-lockfile`，不赌 Vercel 的构建环境里有没有 `CI`。项目的 Root Directory 必须留在仓库根：页面引 `../assets/…`，锁文件也在根。
-- **`ignoreCommand` 的路径清单决定哪些提交会重新部署**（清单以 `vercel.json` 为准）：`assets` 在里面是因为截图由 Vite 从那里打包，`package.json` 是因为 `site:build` 写在那里。exit 0 是跳过，**漏列一项的症状是那类改动既不检查也不部署**。比较基准是本分支上次成功部署的 `VERCEL_GIT_PREVIOUS_SHA`；变量为空（分支首次推送）或那个 SHA 不在 depth=10 的浅克隆里时 `git diff` 以 128 退出，由末尾的 `|| exit 1` 归成「构建」——**这个 `|| exit 1` 不能删**，Vercel 只约定了 0 与 1。**不用 Vercel 文档示例里的 `HEAD^`**：PR 多提交时只比最后一个，前面改了 `site/`、最后一个只改 `src/` 的 PR 会被跳过。
-- **pnpm 版本照上文「包管理器」一节以 `packageManager` 为准**：Vercel 按 `lockfileVersion: 9.0` 先选 pnpm 9/10，pnpm 自带的 `managePackageManagerVersions`（默认开）再切到 `packageManager` 那个版本。构建日志里版本对不上时，兜底是 Vercel 项目的环境变量 `ENABLE_EXPERIMENTAL_COREPACK=1`，那将是唯一一项不在 `vercel.json` 里的构建配置。
-- **Tailwind 走仓库已有的 `@tailwindcss/vite`，不新增依赖**；配置是独立的 `site/vite.config.ts`，不复用根目录那份——后者 import 后端模块、配 dev proxy。产物落在 `site/dist/`，由 `.gitignore` 的 `dist/` 挡住。**不用 `cdn.tailwindcss.com`**：那是运行时 JS，且是一条第三方请求。
-- **站点挂在域名根，`base` 用 Vite 默认的 `/`，别再写回子路径**（从 GitHub Pages 项目站迁来前是 `/difftab/`）。`base` 与挂载点不一致时 HTML 照常打开、样式与脚本全部 404；`pnpm site:dev` 看不出来，只有 `vite preview --config site/vite.config.ts` 看得见。
-- **不发第三方请求**：字体用系统等宽栈，不接统计，Vercel 的 Web Analytics / Speed Insights 也不开。截图在 `site/index.html` 里写相对路径 `../assets/…`，由 Vite 构建时带 hash 打进 `site/dist/assets/`、与页面同源由 Vercel 提供——曾写 GitHub raw 绝对地址，那是一条慢的第三方请求。不往 `site/` 复制二进制，改截图仍只改 `assets/` 一处。社交预览图仍写 raw 绝对地址：`og:image` 给的是爬虫，要绝对 URL。
-- **不写会过期的数据**：版本号、日期、star 数一律不进页面，它们过期了没有任何东西会响。
-- **明暗只跟随系统**：主题 token 写成 `light-dark()` 双值、由 `color-scheme` 切换，类名里不写 `dark:`；双值 token 不得加不透明度修饰符（`bg-ink/10`），Tailwind 会把它塞进 `color-mix()`、整条声明作废。
-- **favicon 与产品页同一段，页眉符号也是生成的**：`scripts/logo.mjs` 回写两份 `index.html` 的 favicon 与 `site/index.html` 的 `<!-- mark -->` 一段，`logo.test.ts` 全都钉。页眉符号不要 Chrome，没有 Chrome 的机器上照样回写。**别把标记之间那段改成手写**——下次跑脚本会被整段覆盖，而只改几何不跑脚本时红的是测试。
-- **文案是 README 的子集。** 两处同步由 [对外文档约定](../../AGENTS.md#对外文档) 触发。
+- **build** 使用 Active LTS。先安装 pnpm，再让 `setup-node` 缓存依赖。`check:bin` 构建后上传 `dist/`。体积只测一次，避免不同 Node 内置 zlib 带来 gzip 偏差。
+- **LTS 升级**同时更新 build、inotify-quota 和 [publish](../../.github/workflows/release.yml) 的 Node 版本。发布时会重新构建，Linux 配额测试必须能进入 [A 档](watch.md#三档)，否则 SKIP 也可能通过。[版本测试](../../test/unit/server/ci-node-version.test.ts)核对三处字面量和判档。
+- **matrix** 下载产物，在三平台和运行下限等版本直接用 `node --test` 跑 JS，保持零安装。Bash 展开冒烟文件后点名检查两份只读测试，再传同一数组运行。空匹配可能以 0 退出，用例总数无法证明两份测试都在，下限版 JUnit 也没有文件属性。
+- **old-node-guard** 在低于下限的 Node 直接运行入口，不下载产物。用管道收 stderr，文件重定向在 Windows 上同步写入，会掩盖提示丢失。
+- **冒烟初始化**由每个用例等待同一份记忆化 Promise。下限版 Node 不等待顶层异步 `before()`，`after()` 也可能提前清理，见[运行时实测](../decisions/runtime.md)。

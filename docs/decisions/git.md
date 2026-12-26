@@ -1,6 +1,8 @@
 # git 行为
 
-> 收录规则与实测环境见 [`README.md`](README.md)。
+> [实测环境与收录规则](README.md)。
+
+## 仓库状态与基准
 
 - **空仓库用硬编码的空树哈希作基准，不为它写特殊分支**：空仓库里 `git diff HEAD` 报 `fatal: ambiguous argument 'HEAD'`、`rev-parse --verify HEAD` 以 128 退出，而 `status --porcelain=v2 --branch` 正常返回（`# branch.oid (initial)`）、`git diff <空树哈希>` 正常出结果，SHA-256 仓库上 numstat 与补丁同样正常。两个常量的取值用 `git hash-object -t tree --stdin < /dev/null` 的**读形态**在 fixture 生成期取得，产品代码里只有硬编码值。
 - **`rev-parse --show-object-format` 非零退出即按 SHA-1 降级，无歧义**：它随 SHA-256 支持在 git 2.29 前后才引入，**高于 git 下限 2.11**——那个区间的 git 根本造不出 SHA-256 仓库。
@@ -8,6 +10,9 @@
 - **`operation` 与 `detached` 是同时出现的两件事，不是二选一**：rebase 停下时 status 报 `# branch.head (detached)`，冲突文件是一条 `u UU N... … f.txt`（10 个前导字段 + 路径占一个 NUL 段）。
 - **冲突文件不需要特殊分支**：`diff HEAD --numstat -z -- f.txt` 正常给出 `4\t0\tf.txt`，`diff HEAD -- f.txt` exit 0 且正文就是带 `<<<<<<< HEAD` / `=======` / `>>>>>>>` 的工作区内容。
 - **状态文件只能按 `rev-parse --git-dir` 找**：linked worktree 的 `.git` 是一个内容为 `gitdir: <主仓库>/.git/worktrees/<名>` 的**文件**（submodule 同理指向 `<父仓库>/.git/modules/<路径>`），而 `--show-toplevel` 在两者下照常给出各自的工作区根。submodule 在父仓库里是一条 `1 .M S.MU 160000 …` 记录，走的是已有的已跟踪路径；bare 仓库的 `--show-toplevel` 以 **128** 退出，据此一句话拒绝。
+
+## 路径、重命名与引用
+
 - **`-z` 与 `-c core.quotePath=false` 互补、不可相互替代**：不加 `-z` 时 status 把 `docs/需求文档.md` 输出成 `"docs/\351\234\200\346\261\202\346\226\207\346\241\243.md"`；而 `-z` 管不到 `git diff` 正文，`diff --git` / `---` / `+++` / `rename from|to` 头部行照样 C 风格转义。
 - **两种 `-z` 记录的实测形态**（解析器判据的来源）：`porcelain=v2` 的重命名是 `2 <XY> … R100 <新路径>\0<旧路径>`（两段，新在前）；`diff --numstat -z` 的重命名是**空路径 + `<旧路径>` + `<新路径>`**（三段，顺序与前者相反）。另：二进制记录两个计数都是 `-`；未跟踪路径 numstat 输出为空且 exit 0，故它能兼任「已跟踪」判据；无上游分支时不输出 `# branch.ab` 行。
 - **重命名取 diff 必须传新旧两个路径**：`diff HEAD -- <新路径>` 输出的是 `new file mode` + `--- /dev/null`，`-M -- <新> <旧>` 才输出 `similarity index` + `rename from/to`。
@@ -16,6 +21,9 @@
 - **`ls-files --directory` 的 pathspec 深过折叠层时 git 直接 fatal**：`-- node_modules/.pnpm/@biomejs+biome@2.5.7` 报 `fatal: git ls-files: internal error - directory entry not superset of prefix`（exit 128），而 `-- node_modules` 与 `-- node_modules/.pnpm` 都正常回一条 `node_modules/`。判据是**层数不是路径里的 `@`/`+`**（`-- node_modules/.pnpm/node_modules` 同样 fatal）：git 拿全部 pathspec 的公共前导目录当前缀（`a/b/c` → `a/b/`），而它要吐的条目是 `node_modules/`，吐之前那道断言要求前缀不比条目长。因此深度 ≥ 3 必炸、深度 ≤ 2 恒安全。**`-C` 进那个目录、pathspec 带尾斜杠都绕不过**（三种写法实测同样 fatal），能绕的只有「pathspec 不含 `/`」——前缀因此为空。**只有 `--ignored` 那条炸得起来**：它报的是排除规则命中的那一层，与 pathspec 有多深无关；不带它的那条从 pathspec 处开始遍历，最高只折叠到 pathspec 自己（`-- fresh/deep/deeper` 回 `fresh/deep/deeper/`），永远不比前缀短。
 - **忽略查询省掉 `--no-empty-directory` 会逐文件输出**（Git 2.54）。用 `*.o` 忽略 `build/nested/` 下的 10,000 个文件时，`ls-files --others --ignored --exclude-standard --directory -z` 返回 `build/`、`build/nested/` 和全部文件路径。带 `--no-empty-directory` 只返回 `build/`。
 - **`for-each-ref` 的实测形态**（`refs.ts` 解析器判据的来源，git 2.54）：没有 `-z`，记录之间是换行；格式里每个字段（含最后一个）都以 `%00` 收尾，于是按 NUL 切开后每条恰好十一段、下一条的 refname 前面带一个换行——与 `log -z` 剥前导换行同一个处理。`%(subject)` 把首段多行用空格连成一行（`line one\nline two` → `line one line two`），不会把换行带进记录。克隆出来的仓库有一条 `refs/remotes/origin/HEAD`，`%(symref)` 为 `refs/remotes/origin/main`，其余条目这一段为空——据此滤掉。附注标签的本体字段是标签对象（`%(authorname)` 与 `%(committerdate:unix)` 都为空、`%(subject)` 是标签说明），`%(*…)` 那几段才是它指向的提交；轻量标签的 `%(*…)` 全空；指向树的标签两组都空。
+
+## 写入副作用、输出上限与选项
+
 - **只读 `.git` 挡不住 index 回写，只是让它静默失败**：`touch` 一个内容未变的已跟踪文件后，默认 `git status` 把 `.git/index` 重写一遍，设 `GIT_OPTIONAL_LOCKS=0` 则不变；而把 `.git` 整棵 `chmod -R a-w` 之后再跑同一条默认 `git status`，它 **exit 0、stderr 全空**，只是没写成——所以收紧权限既替代不了那个环境变量，也不能拿来验只读性。
 - **`GIT_OPTIONAL_LOCKS=0` 管不到 `git diff`**（git 2.54，2026-10-27）：提交 `f.txt`=`a`，改成 `b` 并 `git add`，再把工作区写回 `a`——status 报 `1 MM`，`diff HEAD -- f.txt` 为空。设着 `GIT_OPTIONAL_LOCKS=0` 连跑三次 `git diff HEAD --numstat -z -- f.txt`，对 `.git` 的 `fs.watch` 每次都收到 `rename index.lock`，只有第一次还重写了 `index`——**锁每次都拿、index 只在有可刷的 stat 时才写**，所以只看 `index` 的 mtime 会以为后几次没事，而监听照样被叫醒。`touch` 一个内容未变的已跟踪文件再 diff 它同样回写一次（之后就干净了）；pathspec 里的路径相对基准是真改动时不触发。带 `-c diff.autoRefreshIndex=false` 后同样几条一个事件都没有、numstat 与补丁逐字节相同，`git diff-files` 照旧列出那些 stat 过期的条目（证明是没写，不是已刷干净）。代价：同一状态下 `diff HEAD --name-status -z -- e.txt` 从空输出变成 `M\0e.txt\0`（`--raw` / `--name-only` 同理）。
 - **超限掐断 git 之后，Windows 上先到的是 `'error'` 而不是 `'close'`**：`maxStdoutBytes` 触发后 `child.kill()`，**windows × Node 22.0.x 那一档**随即走进 `'error'` 分支，`GitError.kind` 因此是 `exit` 而不是 `overflow`、`/api/diff` 回 500 而不是 `too-large`（另外八档不触发）。
@@ -44,7 +52,6 @@
 | History 的 ref 徽标从 `log` 的 `%D` 取 | 徽标会跟着列表一起缓存，而列表只在 HEAD 挪了时重取：`git push` 只挪 `origin/main`、不挪 HEAD，徽标就停在推送前那一行，页面不报错、只是「还没推送」的界线画错了地方。`log` 那条字面量 argv 也得为它多钉一段。上游的 oid 用已在白名单里的 `for-each-ref` 取、按分支状态变没变来判，push 之后 ahead 归零那一刻就重取 |
 | incoming 用 `log HEAD..@{u}` 取 | 不必传参，但 `@{u}` 是又一种 revision 语法，冒烟那条「起点只能是 `HEAD` 或完整对象名」的断言就得为它开口子；而且它解析的是请求那一刻的上游，与前端手里那份 refs（徽标画在哪）可能不是同一时刻。两端都传完整对象名，与列表锚点同一把 `assertOid` |
 | 按 `ahead` 计数把列表顶上 N 条标成「未推送」，不取 ref | 只在线性历史上成立：`log` 默认按提交时间排而不是按拓扑，HEAD 侧有合并时，从别的分支并进来的、早已推送的提交会与未推送的交错排列，顶上 N 条就不是那 N 条。上游那枚徽标落在它真正指着的那一行，不需要推断 |
-| History 画全部分支与标签的徽标 | VS Code 的默认档（`filter`）也只画图里那几条 ref；320px 一行里多一枚徽标就从主题上再扣一截，而「瞥一眼」要回答的只是「哪些还没推」。要看别的 ref 有分支列表 |
 | 全仓搜索支持正则（照 VS Code 的第三枚开关） | git 下限 2.11 上能用的只有 POSIX ERE（`-P` 要 git 编进了 PCRE，各发行版不一），而命中区间要在 JS 里重找一次：ERE 与 JS `RegExp` 的语义差（字符类、反向引用、`\b`）会让高亮静默漂开。字面量在两边是同一件事 |
 | 用 `--column` 拿命中列、`-m` 限每个文件的命中数 | 分别要 git 2.19 / 2.38，下限是 2.11。列由后端拿同一个字面量在 JS 里找（区间本来就要算），数量上限靠 stdout 截断 + 行数上限 |
 | 全仓搜索也搜被忽略的文件（`--no-exclude-standard`） | `node_modules`、`dist/` 会淹没结果，且一次就把整棵依赖树读一遍；VS Code 的默认档同样不搜。要搜依赖里的东西回编辑器 |

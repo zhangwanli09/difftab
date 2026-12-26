@@ -1,17 +1,24 @@
 # 前端渲染与体积
 
-> 收录规则与实测环境见 [`README.md`](README.md)。右侧面板见 [`editors.md`](editors.md)。
+> [实测环境与收录规则](README.md)。右侧面板见 [`editors.md`](editors.md)。
+
+## 解析、高亮与体积
 
 - **diff2html 只剩两个深导入就够用**（3.4.56）：`lib-esm/diff-parser.js` 只依赖同包的 `types.js` / `utils.js`，不碰 hogan 与两个 renderer；`ui/js/highlight.js-helpers.js` 提供 `closeTags` / `nodeStream` / `mergeStreams` / `getLanguage`。包的 `package.json` **无 `exports` 字段**，深导入不受限制。换掉 `Diff2HtmlUI` 之后产物里 `hogan` 出现 **0** 次。作为对照，三个预构建 UI bundle（diff2html 3.4.56 / highlight.js 11.11.1）分别是 1,048,945 / 301,714 / 90,167 B，`diff2html.min.css` 17,331 B。
 - **换成 Preact 自渲染的实测**（2026-10-16，Chrome，视口 1600 走并排；一个 30,000 行的 TS 文件改掉每第三行，补丁 40,005 行 / 2.6 MB，60,000 个表格行）：从点开到首帧画完，`Diff2HtmlUI` 三次 **6.5 / 6.6 / 6.5 s**，自渲染 **5.0 / 5.3 / 5.4 s**——省下的主要是上下文行只上一次色（`Diff2HtmlUI` 并排时左右两张表各高亮一遍）。产物 JS **253.9 → 223.0 KB**（gzip 85.4 → 77.4），CSS **41.7 → 26.9 KB**（gzip 8.0 → 6.1）。
 - **hljs 的语言子集是体积大头，也是唯一值得再砍的地方**：22 个 `es/languages/*.js` 明文**合计 225,598 B**（最大的五个是 swift 22,517 / typescript 21,359 / scss 19,468 / css 18,884 / javascript 17,756 B），压缩后约 130 KB / gzip 约 40 KB。另：`es/languages/{jsx,tsx,toml}.js` 实测均 **404**——它们是别名（`ini.js` 里 `aliases: ['toml']`、`javascript.js` 含 `jsx`、`typescript.js` 含 `tsx`），注册主模块即生效。
 - **hljs 主题 CSS 是必需的**：hljs 运行时与语言定义都不含配色，预构建 slim 包也一样。上游那两份体积微不足道（`github.min.css` 1,309 B、`github-dark.min.css` 1,315 B，合计约 2.6 KB），现已合成我们自己的 `hljs-theme.css`（理由见 [`style.md`](style.md)）。
 - **严格 CSP 不需要 `'unsafe-inline'`**：diff 表格不写 `style` 属性；每行正文是 hljs 的输出与 `mergeStreams` 交织出来的标签，只带 `class`。
+
+## 滚动、布局与 DOM 测试
+
 - **并排两侧的横向联动没有回声抑制**（语义照搬 diff2html 3.4.56 的 `synchronisedScroll`，当年就它的源码逐行核对、下面的数也是那时量的）：两侧的 `scroll` 事件**无条件**互相回写 `scrollLeft`——回写引起的那次事件与用户自己滚出来的那次分不开。两侧滚动上限由各自最长行决定、通常不等，于是越过窄侧上限的那一下，窄侧被夹住后仍冒出一次事件，把宽侧回写到窄侧的上限：**表现为边界处顿一下，不是卡死**，之后继续正常滚（Chrome 实测，拿本仓库对 `docs/decisions.md` 的工作区改动、视口 1600 走并排：两侧横向上限分别是 **3765 / 4839**；把宽的那侧写到 4200，两侧一起落在 3765，再写 4500 则停在 **3765 / 4500**——窄侧饱和之后不再冒事件，宽侧照常滚到底）。上限为 0 的那一侧（新增文件的左半边全是空占位）反而不受影响——写不动就不产生事件。CSS 那侧没有替代品：两半各自是 `overflow-x-scroll` 的滚动容器，而把滚动收到共同祖先上得先给这两半 `overflow-x: visible`——两半各占 50% 宽，溢出的正文不再被裁，随即互相压盖。
 - **1024 这个阈值是算出来的，不是断点抄来的**（版面数值照抄 diff2html 3.4.56 的 `diff2html.min.css`）：13px 等宽，并排每侧左边 4em 行号槽 + 0.5em、右边 4.5em，逐行左边 8em——即 13px 下并排每侧固定吃掉 **117px**、逐行吃掉 **104px**，按 Menlo 13px 每字符约 **7.8px** 折算。**与 Tailwind 的 `lg`（1024px）数值相同是巧合**：那是视口断点，这里量的是面板。
 - **`ResizeObserver` 要 `observe(el, { box: 'border-box' })`，只在读值那侧取 `borderBoxSize` 不够**：`observe(el)` 默认按 **content box** 判「有没有变」，于是滚动条每次进出都推一次回调，哪怕 border box 一动没动——读值那侧滤的是**已经产生的**回调，指定观察 box 才是从源头不投递。另：`borderBoxSize` 读的是观察阶段已算好的值，且**不带 transform 缩放**——对「还剩多少地方排版」这个问题，未缩放的排版宽度才是想要的那个。
 - **diff 的行号表与正文表逐行对齐经得起回退字体**（Chrome 实测，并排 1600 / 逐行 1100 两种视口）：79 行的 TS 文件每第七行塞 emoji、CJK、数学字母与一个阿拉伯连字（`😀🎉 中文测试 ✅ 𝔘𝔫𝔦𝔠𝔬𝔡𝔢 ﷽`），每第五行 300 字符长行；两张表每一行的 `top` 差值最大为 **0**，行高只有 **20px** 一种，展开折叠段后同样为 0。
 - **happy-dom 盖不到的两处**（20.11.2）：其一，`Attr.nodeName` 返回空字符串（同一属性上 `name` / `localName` 都正常），而 diff2html 的 `mergeStreams.open()` 恰好用它重新序列化属性，于是凡走过 `mergeStreams` 的行——带 `<del>` / `<ins>` 词级标记的增删行——**类名丢失**（真机实测 177 个 hljs span / 12 类，故只影响 DOM 测试环境），`test/unit/web/` 里「高亮出颜色」的断言只能压在**上下文行**上。其二，它的 `ResizeObserver` 三个方法体都只有一句 `// TODO: Not implemented`，也没有布局引擎，故「`ResizeObserver` → 宽度 signal」这一段归肉眼项，阈值映射与「格式进了 effect 依赖数组」则靠**直接写那个 signal** 断言。
+
+## 图标与品牌
 
 - **界面图标统一到 Lucide，装包由构建期 tree-shake，不再手抄 path**：原先 6 枚抄自 Octicons 与 Heroicons 两套、两种版式（16 + `fill` / 24 + `stroke`），同一界面两种质感并存。「复制 path 而不装包」那条理由在 Lucide 下不成立：它的 `git-branch` / `sun` / `monitor` 都不是单条 path，手抄就是手抄一段 JSX 子树。**体积实测反而持平**：`lucide-preact@1.41.0`（ISC，零运行时依赖，`sideEffects: false`）tree-shake 后 6 枚连同 `createLucideIcon` 合计 **+1.4 KB 明文 / +0.5 KB gzip**，与原先六条 path 的 1,335 B 基本持平，CSS 一字未增。顺带让状态条与 `Changes` tab 的分支图标从「共用一条 path 字符串」变成「import 同一个具名组件」，拼错即编译错误。
 

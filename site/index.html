@@ -111,7 +111,7 @@
               </span>
             </p>
             <p class="text-[0.8125rem] text-ink-dim">
-              Node.js 22+ · macOS · Windows · Linux · zero dependencies
+              Node.js 22+ · Git 2.11+ · macOS · Windows · Linux
             </p>
           </div>
         </section>
@@ -148,7 +148,7 @@
               <dd class="text-ink-dim">Print help and exit</dd>
             </dl>
             <p class="mt-4">
-              Nothing to configure: no port to pick, no config file. Running it again in the same
+              The port is assigned automatically. Running it again in the same
               repository reuses the open instance.
             </p>
           </div>
@@ -158,13 +158,8 @@
           <h2 class="label">Why</h2>
           <div class="space-y-4">
             <p>
-              Your agent finishes a task and you want to see what it actually did. The terminal is
-              not the place to read a 300-line patch — so you open an IDE, not to edit anything,
-              just to read the diff, glance at the tree, check the branch, and close it again.
-            </p>
-            <p>
-              difftab is that half of the editor without the editor. One command, one tab, and only
-              the three things you actually looked at.
+              Open Changes lets you read all the patches in one tab while your agent works.
+              If the agent has already committed, find the commit in History and open its changes there.
             </p>
           </div>
         </section>
@@ -178,7 +173,7 @@
             </li>
             <li class="bullet">
               <span aria-hidden="true" class="text-add">+</span>
-              <span><b>The whole repository.</b> Browse the file tree and open any file, not only what changed.</span>
+              <span><b>The whole repository.</b> Browse the file tree, search text, preview Markdown or split the editor.</span>
             </li>
             <li class="bullet">
               <span aria-hidden="true" class="text-add">+</span>
@@ -190,7 +185,7 @@
             </li>
             <li class="bullet">
               <span aria-hidden="true" class="text-add">+</span>
-              <span><b>Nothing to keep running.</b> Starts instantly, zero dependencies, exits when you close the tab.</span>
+              <span><b>Nothing to keep running.</b> Zero runtime dependencies. Exits after 45 idle seconds by default.</span>
             </li>
           </ul>
         </section>
@@ -201,16 +196,15 @@
             <p>
               <b>It never writes to your repository.</b> Only
               read-only git commands — no stage, commit, discard, pull, push, branch or stash.
-              Enforced by two CI gates on every change, not by promise.
+              CI checks Git commands and compares repository metadata before and after test runs.
             </p>
             <p>
               <b>Nothing leaves your machine.</b> The server
               binds 127.0.0.1. No telemetry, no account, no cloud.
             </p>
             <p>
-              <b>The local page is locked down.</b> A
-              per-session token, <code>Host</code> and <code>Origin</code> checks, and a
-              <code>default-src 'none'</code> CSP.
+              <b>Keep the terminal URL private.</b> It contains a session token. The server also checks <code>Host</code> and
+              <code>Origin</code> and sets a Content Security Policy.
               <a class="link text-ink-dim" href="https://github.com/zhangwanli09/difftab#security">Details</a>
             </p>
           </div>
@@ -243,7 +237,7 @@
               <li class="bullet"><span aria-hidden="true" class="text-del">−</span><span>Multi-user review workflows</span></li>
             </ul>
             <p class="mt-4 text-ink-dim">
-              Deliberately a viewer. Out of scope permanently, not merely unbuilt.
+              These features are permanently out of scope.
             </p>
           </div>
         </section>

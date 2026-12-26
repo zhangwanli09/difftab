@@ -45,7 +45,7 @@
 
 ## 没改的行：折起与展开
 
-**补丁里不再画 `@@ -a,b +c,d @@` 那一行**：hunk 之间、第一个 hunk 之前、最后一个之后没改的行，各折成一行 `N hidden lines`（照 VS Code 的 `hideUnchangedRegions`），点一下展开**那一整段**。后端怎么给整份上下文在 [`git.md`](git.md) 的「补丁的两个可选档」。
+**补丁里不再画 `@@ -a,b +c,d @@` 那一行**：hunk 之间、第一个 hunk 之前、最后一个之后没改的行，各折成一行 `N hidden lines`（照 VS Code 的 `hideUnchangedRegions`），点一下展开**那一整段**。后端怎么给整份上下文见[补丁选项](diff.md)。
 
 - **起步是 3 行上下文的补丁，点开第一段时才取整份上下文**（这个 tab 从此带 `fullContext=1`，见 [`editors.md`](editors.md)；整次提交视图里按段记、不按 tab，见 [`views.md`](views.md)）。不一开始就取：活动 tab 每个 SSE 都重取，整份上下文就是每次刷新发一份整文件（最多 5MB）、再全部解析一遍，而多数补丁没人去展开。
 - **折叠行的位置与行数在两种补丁上必须逐行相同**（有断言）：3 行上下文时由 hunk 头算——第一段是 `旧起始行 − 1`，两段之间是「后一段的旧起始行 − 前一段的旧结束行 − 1」，算出来 ≤ 0 不画（新增文件的 `-0,0` 即此）；整份上下文时前端自己重算——离任一改动行 3 行以内的上下文可见，其余连续的那几段各折成一行，与 git 的 `-U3` 加 `--inter-hunk-context=0` 同一判据。两边差一行时，点下去那一刻整页跳一下，且点开的不是用户点的那段。
@@ -58,7 +58,7 @@
 
 ## 忽略空白
 
-**标签栏右端一枚开关，开了之后补丁按 `git diff -w` 取**（git 侧判据见 [`git.md`](git.md)）。默认关，全局生效、不分 tab，状态与按钮在 [`editors.md`](editors.md) 的「动作区」。
+**标签栏右端一枚开关，开了之后补丁按 `git diff -w` 取**（Git 侧判据见[补丁选项](diff.md)）。默认关，全局生效、不分 tab，状态与按钮在 [`editors.md`](editors.md) 的「动作区」。
 
 - **默认关**：VS Code 的 `ignoreTrimWhitespace` 默认开，但 difftab 看的是 agent 的输出，而 Python、YAML、Makefile 里缩进就是语义——默认藏起来时一处改错层级的缩进在页面上不存在。
 - **开着的补丁里，词级区间改用 `diffWords`（不计空白）**：一行同时改了内容与缩进时只标内容那几段。判据是这份补丁取的时候开没开，不是此刻的开关——切换之后、新补丁回来之前的那一段里，画的仍是旧补丁，用新口径算词级会让它标错。
@@ -67,18 +67,11 @@
 
 ## 版式：按面板宽度自动切，可手动固定
 
-面板宽度 < 1024px 给 `line-by-line`，否则 `side-by-side`。**1024 是按字体与行号槽宽算出来的**（并排每侧约剩 50 个等宽字符，推导在 `state/layout.ts`），与 Tailwind 的 `lg` 相同纯属巧合。以下几条都属「违反后不报错」：
+[layout.ts](../../src/web/state/layout.ts) 按每组面板宽度选择版式。小于 1024px 逐行显示，否则并排，每侧约留 50 个等宽字符。见[阈值推导与浏览器实测](../decisions/web.md)。
 
-- **判据是 diff 面板自身的宽度，不是视口宽度**：按视口判等于把侧栏宽度在 CSS 之外再写一遍，侧栏一改阈值就静默错位——而侧栏现在还能拖。
-- **分屏时每组各量各的**：每个编辑器组（见 [`editors.md`](editors.md) 的「分屏」）有自己的宽度 signal 与派生的版式，两组可以一并排、一逐行。按整个右侧面板量时，两组各只剩一半宽，却仍被判成并排。override 仍是全页面一份：手动固定是「我要这种版式」，不是「这一组要」。
-- **量的是组那一层（`EditorGroup` 的根元素），不是里面那层滚动容器**：换格式 → 内容高度变 → 竖直滚动条进出 → 内层宽度抖十几像素，阈值附近两种格式来回重画。面板自己不滚，宽度不随滚动条变。
-- **border box 那两处仍显式写**（`observe(el, { box: 'border-box' })` + `entry.borderBoxSize[0].inlineSize`）：滚动条是从 content box 里扣的，这一层哪天加了 `overflow` 或内边距，默认观察就把抖动请回来；只在读值那侧挑滤的是已产生的回调，指定观察 box 才是从源头不投递。
-- **量法与阈值同住 `state/layout.ts` 的 `observeDiffPanel()`**：阈值的正确性全靠送进来的是 border box，而这件事没有门禁强制得了，拆到两个文件里就让其中一半失去说明。
-- 格式是一个 `computed`，靠 `Object.is` 去重，只有真跨过阈值才通知下游。贴着阈值来回蹭时每跨一次仍是一次重排（不重新高亮）——不为此加迟滞，那会把纯派生量变成第二份状态。
-- **`Patch` 必须在渲染体里读本组的版式**（`group.format`，组由 `GroupContext` 交下来）：读到 memo 或 effect 里去，拖窗口时版式就纹丝不动；读成全局的或别的组的，拖中间把手时这一组不跟。
-- **手动切换是一枚两态按钮，点过即固定**：住在编辑器标签栏右端的动作区（显示条件见 [`editors.md`](editors.md) 的「动作区」），点一下翻到当前版式的另一种并写进 `diffFormatOverride`，此后本次页面内不再跟宽度走；刷新回到自动。图标与文案表达的是**目标**版式（`View inline` / `View side by side`），与变更列表的 `View as tree` 同类，不是显示当前档的状态灯。
-- **override 与宽度判据合成同一个 computed**（`outputFormatOf(width)` = `override ?? 宽度判据`，每组建一次、挂在 `EditorGroup.format` 上）：`DiffView` 只认它；另开一条通路时固定之后拖窗口照样换版式。固定后观察者照写宽度，`computed` 去重，不触发重画。
-- **override 不进 `localStorage`**：跨不了实例（见 [`web.md`](web.md) 的「主题开关」）。也正因为不落盘，两态不会像主题那样「点过一次就永远回不到自动」——为什么不做三态见 [`../decisions/web.md`](../decisions/web.md)。
+- `observeDiffPanel` 观察每个 `EditorGroup` 根元素。观察参数和读值分别用 `box: 'border-box'` 和 `borderBoxSize[0].inlineSize`。量视口会漏掉侧栏与分屏变化，量滚动容器则可能因滚动条进出在阈值附近反复切换。
+- 每组的 `outputFormatOf(width)` 优先用全页 `diffFormatOverride`。`computed` 只在结果改变时通知，`Patch` 在渲染体里读 `group.format`，切换版式复用高亮结果。
+- [动作区](editors.md#动作区)按钮显示目标版式 `View inline` 或 `View side by side`。点击后两组固定为目标版式，继续观察宽度，刷新页面恢复自动。此选择只在内存中保留。
 
 ## hljs 语言清单
 

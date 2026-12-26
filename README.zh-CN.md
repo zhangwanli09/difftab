@@ -16,7 +16,7 @@
   <a href="https://difftab.vercel.app/">官网</a> ·
   <a href="#安装">安装</a> ·
   <a href="#用法">用法</a> ·
-  <a href="#为什么做-difftab">为什么</a> ·
+  <a href="#特性">特性</a> ·
   <a href="#常见问题">常见问题</a> ·
   <a href="README.md">English</a>
 </p>
@@ -28,47 +28,26 @@
   </picture>
 </p>
 
-一个只读、零依赖的本地工作区查看器：diff、文件树、分支状态，在 agent 继续写的过程中自动刷新。关掉标签页，它就退出。
-
-## 为什么做 difftab
-
-你在终端里跑 Claude Code、Codex、OpenCode 之类的 agent。它做完一件事，你想看看它到底改了什么。agent 自带的 diff 在终端里刷过去，那不是读一份三百行补丁的地方——于是你打开 VS Code，或者手边为此留着的随便哪个 IDE，什么都不编辑，只是看看 diff、瞄一眼目录树、确认下分支，然后关掉。
-
-difftab 就是编辑器里的这一半，去掉编辑器。一条命令、一个标签页，只装你真正会看的那三样。它只读 git，所以配哪个 agent、哪种语言、哪个仓库都一样。如果现在代码全由 agent 来写，IDE 就可以卸了。
-
-## 特性
-
-- **像编辑器那样看 diff**——已暂存、未暂存、未跟踪、冲突一目了然，并排展示，带语法高亮。界面照 VS Code，上手无需学习。
-- **整个仓库，而不只是改动过的那些**——浏览文件树，点开任一文件即可查看。
-- **信得过的分支状态**——ahead/behind、无上游、游离 HEAD、进行到一半的 rebase 或 merge。
-- **agent 边写边看**——文件一变，标签页自己刷新。
-- **绝不写你的仓库**——只发只读的 git 命令，由 CI 门禁保证，不是靠承诺。细节见[安全](#安全)。
-- **不用养着**——瞬间启动，零依赖，关掉标签页就退出。
+difftab 在本地浏览器里只读展示 Git 工作区，随文件变化自动刷新。只要工具把改动写进工作区，就能用 difftab 查看，无需接入 Agent。
 
 ## 安装
 
-要求 **Node.js 22 或更高**，macOS / Windows / Linux 三端均支持，没有其他依赖。
+支持 macOS、Windows 和 Linux。需要 **Node.js 22+ 和 Git 2.11+**，npm 包没有运行时依赖。
 
 ```bash
 npm i -g difftab
 ```
 
-也可以不装直接试：
-
-```bash
-npx difftab
-```
+也可以在仓库里运行 `npx difftab` 试用。首次下载可能需要几秒。
 
 ## 用法
-
-在任意 git 仓库目录下执行：
 
 ```bash
 cd /path/to/your/repo
 difftab
 ```
 
-浏览器标签页随即打开，展示当前的 diff。让它在 agent 旁边开着：文件一变标签页就刷新，关掉它进程自己退出。在同一个仓库里再敲一次 `difftab`，会复用已在跑的实例，不会起第二个。
+默认浏览器会打开当前仓库。重复运行会复用同一实例。最后一个标签页关闭后，进程默认空闲 45 秒退出。
 
 | 选项 | 作用 |
 |---|---|
@@ -76,44 +55,35 @@ difftab
 | `-v`, `--version` | 打印版本号并退出 |
 | `-h`, `--help` | 打印帮助并退出 |
 
-没有任何东西需要配置：不用选端口，没有配置文件。
+## 特性
 
-## 工作原理
-
-`difftab` 只运行 `git status` 与 `git diff HEAD` 那一类只读 git 命令，由一个只绑 `127.0.0.1` 的本地服务把结果交给页面。页面点到哪个补丁才加载哪个，文件一变就刷新；最后一个标签页关掉 45 秒后进程自行退出。
+- **Changes** 按冲突、已暂存和工作区改动分组。单击文件预览，双击固定。选择 `Open Changes` 连续查看所有改动。
+- **Diff** 按面板宽度选择并排或逐行显示。可展开上下文、隐藏空白差异，或对照图片。
+- **Files 和 Search** 支持浏览文件树、预览 Markdown 和搜索文本。用 `⌘P` / `Ctrl+P` 打开文件，`⇧⌘F` / `Ctrl+Shift+F` 搜索，`⌘\` / `Ctrl+\` 分屏。
+- **History** 可展开提交查看补丁。分支状态显示领先、落后、游离 HEAD 和进行中的合并或变基。上游信息以上次 fetch 为准。
 
 ## 安全
 
-只读、只在本机，除了你自己的电脑不需要信任任何东西。
+difftab 只读仓库。CI 用 `GIT_TRACE` 检查 Git 调用白名单，并比较运行前后的 `.git` 快照。[只读验证](docs/design/build.md#只读性的验证方式)说明了覆盖范围。
 
-**全程零写操作。** difftab 只发只读的 git 命令——不 stage、不 commit、不 discard、不 pull / push、不建分支、不 stash。两道门禁在每次改动上守着：一道是覆盖每一次 git 调用的 `GIT_TRACE` 命令白名单，另一道是 `.git` 前后逐字节比对。`dist/server/main.js` 不压缩不混淆发布，可以手工审计。
-
-**全程不外传。** 服务只绑 `127.0.0.1`；difftab 发出的唯一一个 HTTP 请求是打到 localhost 上的，用来确认这个仓库是不是已经有实例在跑。无遥测、无账号、无云端。
-
-**本地页面也是锁死的。** 每次会话生成一个随机 token，先经 URL 交给浏览器，随后落进 `HttpOnly; SameSite=Strict` 的 cookie，并把 URL 上的 query 重定向掉。每个请求都校验 `Host` 头与 `Origin`——`Host` 那道才是 DNS rebinding 的正面防御，光靠 token 挡不住；页面跑在 `default-src 'none'` 的 CSP 之下，被嵌 iframe、`<base>` 改写相对 URL 与表单外发也一并挡掉。后端没有任何开发用的后门：不存在放宽这几道校验的环境变量。
+服务只监听 `127.0.0.1`，无需账号，不上传代码或发送遥测。服务校验 `Host`、`Origin` 和会话令牌，并通过内容安全策略限制页面资源。**请勿分享终端打印的 URL**，其中包含会话令牌。
 
 ## 常见问题
 
-**能配我用的 agent 吗？**——能。difftab 从不与 agent 打交道，它只读 git，所以凡是往 git 工作区里写文件的东西在它眼里都一样：Claude Code、Codex、OpenCode、Aider、拿着 vim 的人。
+**为什么两个分组里同一个文件的补丁相同？** 分组反映 Git 状态。两处都展示工作区相对 `HEAD` 的合计差异。暂存后又把工作区改回原样时，补丁可能为空。
 
-**能在里面 stage、commit 或 discard 吗？**——不能，将来也不会。只读是产品的核心承诺，不是还没做的功能；见[明确不做](#明确不做)。
+**Agent 提交后去哪看改动？** 在 `History` 找到该提交，选择 `Open Changes` 查看整次提交。
 
-**界面上写着「Polling」，是出问题了吗？**——没有。它表示 difftab 在这里用不了原生文件监听：Linux 上低于 24.14 的 Node、放在网络盘或 Docker 卷上的仓库、或 inotify 配额耗尽。于是改成每 1.5 秒跑一次 `git status`，一切照常刷新，只是可能晚一两秒。
+**看到 Polling 怎么办？** 部分 Linux 环境或原生监听失败时，difftab 约每 1.5 秒比较一次 Git 状态。如果继续编辑同一文件而状态记录没变，页面可能没有刷新。手动刷新即可重新读取。
 
 ## 明确不做
 
-difftab 是个查看器。任何仓库写操作、代码编辑、账号与云同步、多用户评审流程都不在范围内。见[产品边界](docs/spec.md#明确不做non-goals)。
+[产品范围](docs/spec.md#明确不做non-goals)排除仓库写操作、代码编辑、账号、云同步和多人评审。
 
 ## 参与开发
 
-```bash
-pnpm install --frozen-lockfile
-pnpm build                       # 前端 Vite + 后端 tsdown
-node bin/difftab.js              # 查看当前仓库
-```
+参阅[贡献指南](CONTRIBUTING.md)、[维护指南](docs/README.md)和[更新日志](CHANGELOG.md)。
 
-开发环境与检查见[贡献者指南](CONTRIBUTING.md)。需求与设计见 [`docs/`](docs/README.md)。
-
-## License
+## 许可证
 
 [MIT](LICENSE)
