@@ -1,102 +1,47 @@
-# 门禁、测试数据与发布产物
+# 维护与发布门禁
 
-> 约束见 [设计文档](design/) 与 [跨模块红线](../AGENTS.md#红线)。这里记录门禁覆盖范围、本地运行前提和真机验收状态。
+先跑[常规检查](../CONTRIBUTING.md#gates)，再按改动补查下表。以 [CI](../.github/workflows/ci.yml) 结果为准。新增门禁与受保护的代码一起交付，先让断言按预期失败一次，再验证修复。复现仓库状态见[测试数据](fixtures.md)。
 
-## 两条口径
+## 按改动选择检查
 
-- **以 CI 绿为准，不以本机为准。** 本机绿而 CI 红是常态（实测：lefthook 的 postinstall 在 `CI` 置位时跳过写钩子，本机永远看不到这个）。
-- **CI 的 `windows-latest` / `ubuntu-latest` runner 本身就是真机，断言得了的一律交给它们。** 凡能写成断言的（三档的监听与过滤行为、inotify 用量、压低配额后的降级、全局安装、版本守卫、`--git-dir` 在各平台回来的分隔符形态）一律进 matrix 或专用作业。**留在 CI 之外的只有两类**：(a) **浏览器真的弹出来**——runner 没有桌面会话，`open` / `start` / `xdg-open` 的**选择与 argv** 由 `browser.test.ts` 与只读单点断言覆盖，弹窗与否只能靠真机桌面；(b) 肉眼观感类（渲染、配色、截断行为、「延迟感知不明显」）。**这不是把标准放宽**：一条每次推送都重跑的断言强于一次人工确认，而这两类恰恰是断言写不出来的部分。
+`pnpm check:bin` 自带构建。其余读取 `dist/` 的检查先跑 `pnpm build`，尤其是 `pnpm test:smoke`。
 
-## 真机验收与未完事项
-
-上一节留在 CI 之外的那两类只能靠真机桌面补最后一跳，三端真机验过**是发 1.0.0 的前提**（见下方「发布产物约定」的 semver）。真机验收不留回归，这是它的性质决定的——弹窗与否 runner 断言不了。
-
-- **macOS 与 Windows：2026-08-22 同一轮已验。** macOS 的 `open` 与 Windows 的 `cmd /c start ""` 都确实拉起了默认浏览器，变更展示、改文件后的自动刷新、关掉标签页后按空闲自动退出均正常。**两端都把全局安装 / `npx` / 本地构建产物三种形态各跑一遍**：拉起浏览器是同一段代码，但装法不同，且 Windows 上 bin 靠的是 npm 生成的 `.cmd` / `.ps1` shim 而非可执行位。
-- **Linux 桌面：待验两件**，不阻塞日常发版、但阻塞 1.0.0，等首个真实 Linux 桌面：
-  1. **浏览器真的弹出来。** `xdg-open` 的选择与 argv 已由单测与只读单点断言每次推送重跑，缺的是「argv 对了之后系统真的响应」这最后一跳。
-  2. **token 经命令行的窗口在 `xdg-open` 下有多宽**（机制见 `design/server.md`「本地安全」一节末尾那条「已知边界」）。`xdg-open` 是脚本、`/proc/<pid>/cmdline` 默认全局可读，预计比 macOS 大。**刻意不进 CI**——headless 上 `xdg-open` 立刻失败退出，量出来的窗口比真实桌面上短得多，**是个会让人放心的假数**。
-- **README 暗色截图在 npm 页面上显示与否没验过**：`srcset` 因此写了 GitHub raw 绝对地址（机制在 `design/web.md`「品牌标识」）。下次发版后在 npmjs.com 切暗色看一眼：npm 连 `srcset` 的相对路径也改写的话，改回相对路径、删掉那条说明。
-- **与平台无关的已知缺陷：主题偏好跨不了实例**，先记着不动。机制与「没有门禁看得见」的原因在 `design/web.md` 的「主题开关」，被排除的修法在 `decisions/web.md`。
-
-## 两条没有门禁的性能预算
-
-两条都**没有断言**，归上面第二条口径里的肉眼 / 人工项。写在这里是为了让 `decisions/` 里那两处实测有个可指的结论，**不是重开一份逐条勾选的验收清单**。
-
-- **首屏渲染 ≤ 1s。** 前提是浏览器进程已在运行；冷启动浏览器本身的 2–5s 与 `npx` 首次下载解包都不计入（后者在 README 里说明）。实测 `/api/state` 47ms、`first-contentful-paint` 56–72ms，见 `decisions/toolchain.md`。
-- **空闲资源：原生监听档接近零，降级轮询档 CPU < 1%。** 30s 采样实测 C 档 0.27%、A 档 0.03%、B 档 0.00%，RSS 三档均约 60 MB（Node 基线），见 `decisions/watch.md`。这条同时是 `design/watch.md` 把安全轮询周期取 30s 而不是 1.5s 的约束来源。
-
-冷启动 ≤ 300ms 与产物体积**不在这一节**——那两条各有门禁，见下表与 `design/diff-render.md` 的体积表。
-
-## 门禁 → 它挡住哪条静默故障
-
-本地先看 [常规检查](../CONTRIBUTING.md#gates)。`size`、`bench:startup`、`check:css`、`check:pack`、`check:global` 和 `check:inotify` 都以已有构建产物为前提，先执行 `pnpm build`。执行 `pnpm check:bin` 时，脚本会自己构建。
-
-| 门禁 | 挡住什么 | 在哪跑 |
+| 改动 | 本地检查与通过条件 | CI 位置 |
 |---|---|---|
-| Biome（本地 `pnpm lint`，CI `pnpm exec biome ci`） | 架构边界的 import 方向反了（`src/web` 反向 import `src/server`、`git`/`watch` 反向 import `http`/`cli`）——**只看 import 说明符，换个拿到 `child_process` 的方式就绕过去了** | build |
-| `pnpm typecheck` | 用到 Node 24+ 才有的内置 API 或超出 ES2023 的语法，而下限档要到 CI 跑完才发现 | build |
-| `pnpm test`（Vitest） | 解析器、三道校验、DOM 渲染路径的常规回归。`test-layout.test.ts` 另外钉住「用例目录放错就静默不跑」；`screenshots.test.ts` 钉住「重拍 README 截图后忘了压缩，README 与官网照常显示、只是每个访客多下几百 KB」；`ci-node-version.test.ts` 钉住「LTS 交替时只换了 build 作业的 Node，publish 在另一档上重新构建、inotify-quota 判到 C 档后 SKIP 变绿」 | build |
-| `pnpm test:smoke`（`node --test`，跑 `dist/`） | 产物层面的行为回归。**先 `pnpm build`**——它跑 `dist/`，产物比源码旧一轮时红的样子像「三道校验全坏了」 | matrix（三平台 × Node 22.0.x/24/26） |
-| 只读**主门禁**（[`readonly.test.js`](../test/smoke/readonly.test.js)） | 检查 git 子命令白名单及关键参数，并断言 trace 确实记到了预期调用，防止空日志通过白名单检查。新增涉及 git 调用的端点或参数分支时，在 [`runFullFlow`](../test/smoke/helpers.js) 中走到该路径，门禁才能覆盖它。 | matrix |
-| 只读**第二层**（`readonly-git-dir.test.js`） | `.git` 被写了。A 半锁死 `.git` 抓会报错的写，B 半逐字节比对抓**不报错**的那种（漏设 `GIT_OPTIONAL_LOCKS=0`、`diff` 漏带 `diff.autoRefreshIndex=false` 都只有 B 半看得见）。两半各自带正面探针 | matrix |
-| 子进程单点断言 | git 子进程跑出了 `server/git`、或拉起浏览器跑出了 `server/cli`。**查的是相等而非「没有多余的」**——只查多出来的一半时，两处调用点双双改名会让白名单静默变成空表 | matrix |
-| `pnpm size` | 产物体积超预算（JS 与 CSS 各卡明文 + gzip 两道；卡的是总量，单次增量只在吃光余量时才响）。**不进 matrix**：同一份 `dist/` 再跑 9 遍不增加覆盖，反而因各 Node 自带 zlib 不同而引入方差 | build |
-| `pnpm bench:startup` | 冷启动超 300ms。口径是「监听成功并打印 URL」，首次 `git status` 交由第一个 HTTP 请求惰性执行、不计入——否则指标会随被测仓库规模漂移 | matrix |
-| `pnpm check:css` | CSS 层叠与主题的静默失效：hljs 主题进了 `@layer`、产物里有无定义的 `var()`、文件视图行号槽的 `sticky` 与 diff 的 `diff-gutter` / `diff-code` 规则没被生成（类名改成拼出来的，行号跟着正文滚走或增删行没了底色）、三条 `color-scheme` 规则丢了或值写错（开关点了没反应）、深色媒体条件里出现了我们自己的规则（`dark:` 变体、手写媒体查询、深色值写回去——手动档一律翻不动它）、双值 token 被塞进 `color-mix()`（不透明度修饰符，整条声明作废）、JS 写的 `data-theme` 与 CSS 读的漂开了、hljs 规则里出现硬编码颜色或有 `--hljs-*` 没被引用 | build |
-| `pnpm check:pack` | 发布产物混进了 `src/` / 配置 / 测试，或 `dependencies` 不再为空。**只查发布文件清单是查不出加依赖的**，所以它同时查 manifest 的三个依赖字段 | build |
-| `pnpm check:bin` | `bin/difftab.js` 丢了可执行位（HEAD 与 index 两侧都查），或被构建管线碰过 | build |
-| `pnpm check:global` | `npm i -g` 之后用 PATH 上那个名字跑不通，或全局目录下冒出了传递依赖。**要求全局尚未装着 difftab，否则脚本直接拒跑** | 专用作业（三平台） |
-| `pnpm install --frozen-lockfile`（`LEFTHOOK=1`）+ 钩子文件存在 | 依赖脚本漏进 `allowBuilds` 时安装失败，钩子文件检查确认 lefthook 的脚本实际写入 `pre-commit` 与 `pre-push` | build |
-| pnpm 配置位置与 `strictDepBuilds` | `package.json` 或 `.npmrc` 里的 pnpm 设置被静默忽略，或关闭 `strictDepBuilds` 后安装漏检未放行的脚本。CI 要求显式设置 `strictDepBuilds: true` | build |
-| `pnpm check:inotify` | Linux 上压低 `fs.inotify.max_user_watches` 至 ENOSPC 后没能降级。**不进冒烟套件**，非 Linux 直接 SKIP | 专用作业（ubuntu，需免密 sudo） |
-| old-node-guard | 低于下限的 Node 上拿到的是 `SyntaxError` 而不是友好提示。**单列一档**，因为 build 与 matrix 都跑在 ≥22 上，解析期失败那条路径在那里永远测不到。**只跑 ubuntu + windows**：那句提示丢不丢只在 Windows 上看得见，macOS 与 ubuntu 同属 POSIX 的同一种行为 | 专用作业（Node 20 × 两平台） |
-| 只读性门禁确实进了调用参数 | `readonly.test.js` / `readonly-git-dir.test.js` 被改名、搬走、误删，或那条 glob 在某个平台上没展开到它们——两种都让「只读承诺的唯一自动化保护」变成一个什么都没跑的绿勾（`node --test` 一个文件都没匹配上时是 0 用例、exit 0）。判据与为什么不数用例数，见 `design/build.md` 的「CI 分层」 | matrix |
-| 官网构建（Vercel 的 preview 部署） | 把 `site/` 改坏的 PR（Tailwind 指令、vite 配置、`vercel.json`）合进 main 后才在部署时失败，线上静默停在上一版。**不并进 `ci.yml`**——那份被发布 workflow 复跑，官网红了不该挡发版 | Vercel（PR，命中 `vercel.json` 的 `ignoreCommand` 触发面时；fork 来的 PR 需维护者授权才跑） |
-| 发布前复跑整份 CI（`release.yml` 的 `gates` 作业） | 发出去的那个 commit 从没跑过三平台冒烟：release PR 由 `GITHUB_TOKEN` 创建，GitHub 不为它触发 `pull_request` CI，PR 上一个检查都没有。`publish` 依赖它，红了不发 | 发布 workflow（`workflow_call` 调 `ci.yml`） |
-| 后端产物 import 检查 | 后端引了标准库以外的模块（断言 `dist/server/main.js` 的 import 说明符全部以 `node:` 开头） | matrix |
-| 前端产物 CJK 计数为 0 | 界面文案漏了中文。**后端那侧拦不到**（产物按约定保留注释），它的用户可见文案是 `sendError` 与各 `*Error` 的字面量，归 `test/unit/server/` | matrix |
-
-## 测试数据（`pnpm fixtures`）
-
-`pnpm fixtures` 默认生成到 `test/fixtures/repos/`。测试直接调用 `makeFixtures()`，按需在临时目录生成仓库。生成脚本是零依赖纯 JS，对测试仓库执行 `git init` 等开发流程的写操作。
-
-**判据是「这个 fixture 决定不决定解析器的结构」，不是「它算不算边界情况」。** 下面这些各自钉住一个只能靠它证伪的形态。**右列只回答「它照红的是哪条前提、哪种写法」，机制与实测数字归 [`decisions/`](decisions/)**——写进来不报错，只是同一件事在两处各长一份，而改的时候只会想起一处。
-
-| fixture | 它唯一能证伪的东西 |
-|---|---|
-| 路径含非 ASCII / 空格 / 引号 | `-z` 与 `core.quotePath=false` 有没有真的生效 |
-| 重命名（含相似度阈值边界，一个 add 一个不 add——**阈值之下那一半必须一并入 index**，不入时 `git mv` 后重写内容 git 照报 `R100`） | 解析循环是有状态还是无状态平铺 |
-| 已暂存改动 | 双状态位；`git diff` 而非 `git diff HEAD` 会漏掉它 |
-| **暂存后又改回 HEAD**（`staged` 里的 `e.txt`：`MM`、`diff HEAD` 为空） | `diff` 漏带 `diff.autoRefreshIndex=false`——只有这个形态让 `git diff` 去刷新 index；进第二层 B 半（重写 index）与 `watch-tiers` 的自激用例（只拿锁时快照看不见） |
-| **已暂存的删除**（`git rm` 之后） | 分流判据写成 `ls-files` 而不是 HEAD ∪ index |
-| **未跟踪的符号链接**（故意指向仓库外一个内容已知的文件） | 读磁盘那条路写成 `stat` 而不是 `lstat`——断言补丁里不含链接目标的内容 |
-| **指向仓库外一个目录的符号链接**（`linkdir`） | 仓库边界只做了字面量那一道：`linkdir/secret.txt` 在字面上待在仓库内，而中间那段链接会把 `/api/file`、`/api/diff` 带到仓库外，`/api/tree?path=linkdir` 更是直接列出外面那个目录 |
-| **整目录未跟踪** | `-uall` **唯一能被证伪**的形态。落在已跟踪目录里的未跟踪文件，折不折叠长得一样 |
-| 无上游的新建分支 / 有上游且 ahead-behind 都非零 | `# branch.ab` 行缺失的降级路径，以及它的对照面。后者同时是**落后上游**的形态（`origin/main` 有一条本地走不到的提交），进只读主门禁：`runFullFlow` 按 `behind` 取一次 `/api/commits/incoming`，`log` 的范围形态只在这里出现 |
-| 空仓库（`git init` 后无提交） | HEAD 不存在时 diff 基准的接口形状 |
-| 300+ 文件变更 | 懒加载；一次性取全仓 diff 会在这里冻住主线程 |
-| **配不上对的重命名**（`git mv` 后重写成 6 万行、不 add） | numstat 取 `[0]` 而不按路径挑、按合计算 |
-| **名字里带 `*` 的文件 + 一个会被它匹配到的邻居** | 漏设 `GIT_LITERAL_PATHSPECS=1`。路径里没有通配字符时，设不设长得一样 |
-| 新增 / 二进制 / >5MB / 超多行 | `DiffPayload` 五个分支各自的填充与渲染 |
-| **图片仓库**（已提交后改写的 PNG、删除的、`git mv` 过的、未跟踪的、外加一个非图片二进制）——**PNG 必须是真能解码的**，不是魔数 + NUL | 图片判据漏了「二进制 ∧ 扩展名」的任一半（非图片二进制被画成图 / 文本 `.png` 被画成破图）；旧侧 `cat-file` 那条路在白名单里有没有被覆盖到（`runFullFlow` 对每个 `image` 响应的两侧各打一次 `/api/blob`）；重命名旧侧 `old.path` 填的是不是 `oldPath` |
-| **提交历史仓库**（根提交、修改、`git mv` 重命名、改写一张 PNG、一次合并，总数过 50 条；外加几条分支 / 标签 / 远程 ref） | `log` 那条路在白名单里有没有被覆盖到、argv 是否逐段等于字面量（`runFullFlow` 翻两页、展开每条提交、取每个文件的提交 diff 与图片两侧）；`--name-status -z` 的三段重命名记录被平铺切分；根提交没有父、合并提交取第一父；锚点分页的第二页与第一页不重叠。另带一条分支、一个附注标签、一个轻量标签与 `origin/main` + `origin/HEAD` 两条远程 ref：`for-each-ref` 那条路的覆盖面（`runFullFlow` 取一次 `/api/refs`） |
-| **partial clone + `cachetextconv`**（`blob:none` 克隆、只有 HEAD 的 blob 在本地；`*.x diff=up` 配了缓存的 textconv 驱动；工作区里改过 `f.x`）——进第二层只读门禁的 B 半，带一条「默认环境下的同一条 `git diff` 确实改了 `.git`」的正面对照 | 封装层漏了 `GIT_NO_LAZY_FETCH`（翻提交历史时缺的 blob 被取回来写进 `.git/objects`）、或 `diff` 漏了 `--no-textconv`（补丁形态写 `refs/notes/textconv/*`）——两者都不让任何命令失败、不改任何输出 |
-| detached HEAD | 前端把 `(detached)` 当分支名画出去 |
-| merge 停在冲突 / rebase 停在冲突 | 操作标注判据表的**优先级**——把 rebase 排在 merge 之后 |
-| linked worktree / submodule（含**父仓库**那一侧） | 状态文件拼 `<root>/.git` 而不按 `rev-parse --git-dir` 找；父仓库那一侧另挡目录树把 gitlink 当成文件画（mode `160000` 在普通 `ls-files` 输出里与一个文件一模一样） |
-| bare 仓库 | 是一句话拒绝还是抛 Node 异常栈 |
-| **带 `.gitignore` 的仓库**（整目录规则、文件通配规则、未跟踪文件、空目录、符号链接） | 目录树的 `ls-files --others` 漏掉 `--directory` 或 `--no-empty-directory`（忽略查询逐文件输出）、漏掉 `--ignored`（忽略项消失）、磁盘补项丢失空目录的忽略状态，以及只读读文件把 `lstat` 写成 `stat` |
-| SHA-256 空仓库 | 空树哈希那个常量的实测来源 |
-
-**一条总原则：门禁不得晚于它所保护的代码，方案前提不得晚于依赖该前提的实现。** 把校验排在后面，等于在前面为绕过它留出最短路径。
+| 架构、类型 | `pnpm lint` 检查导入方向，`pnpm typecheck` 检查前后端类型及运行时 API | build 用 `pnpm exec biome ci` 和类型检查 |
+| 解析、HTTP、DOM、测试目录、截图、CI Node 版本 | `pnpm test`。新用例须匹配 [Vitest 项目](../vitest.config.ts) | build |
+| 安装和钩子 | `pnpm install --frozen-lockfile` 成功，pre-commit 和 pre-push 实际写入。核对 [pnpm 配置](design/build.md#包管理器pnpm)和 `strictDepBuilds` | build 设 `LEFTHOOK=1` |
+| 运行时、协议、用户文案 | `pnpm test:smoke` 验证产物、后端只导入标准库、前端无 CJK。后端可见文案由单测检查 | matrix |
+| Git 命令、端点、子进程 | 冒烟覆盖[两层只读验证](design/build.md#只读性的验证方式)和子进程调用点。新增路径接入 [runFullFlow](../test/smoke/helpers.js)，核对 trace 非空及 `.git` 快照 | matrix 点名两份只读测试并运行同一批文件 |
+| 前端、语言包、样式 | `pnpm size` 核对 JS、CSS 明文和 gzip 总量。`pnpm check:css` 检查层叠、变量、主题切换、hljs 配色引用、行号与 diff 规则 | build |
+| CLI 入口 | `pnpm check:bin` 核对 HEAD 和 index 可执行位，构建前后入口不变 | build |
+| 旧 Node 提示 | 低于下限时退出码 1，stdout 为空，stderr 经管道收到提示且无语法错误 | old-node-guard |
+| 启动性能 | `pnpm bench:startup` 从启动到监听并打印 URL，预算 300ms，首次 HTTP 请求才取状态 | matrix |
+| 包内容与依赖 | `pnpm check:pack` 核对[发布产物](#发布产物约定) | build |
+| 全局安装 | `pnpm check:global` 验证 PATH 上的命令与零传递依赖。已全局安装 difftab 时脚本拒跑 | global-install，三平台 |
+| Linux 配额 | `pnpm check:inotify` 压低系统 inotify 配额后验证降级。使用可免密 sudo 的隔离 Linux 环境，核对确实运行而非 SKIP | inotify-quota |
+| 官网与资产 | `pnpm site:build` 后[预览构建产物](design/site.md)。命中部署路径的 PR 要看到预览检查，fork 需维护者授权 | Vercel，独立于发布 |
+| 发布提交 | [发布流程](../RELEASING.md)在发布 SHA 上复跑整份 CI，通过后再发布 | release.yml 的 gates |
 
 ## 发布产物约定
 
-- **`files` 白名单**为 `bin/`、`dist/`、README（含 `README.<lang>.md` 译文）、LICENSE；`prepublishOnly` 执行完整构建。
-- **注意 `files` 不是一份完整的白名单**：npm / pnpm 无条件把根目录下所有 `README*` 打进 tarball，与 `files` 无关。门禁查的是 pack 的实际输出而不是 `files` 字段，所以这类偏差抓得到。
-- **`assets/`（logo、社交预览、README 截图）刻意不进 `files`**：它只给 GitHub、README 与官网构建用，README 里的相对路径由 npm 改写到 GitHub raw，不需要随包发。
-- **`dependencies` 为空。** 前端依赖在构建期即被打进 `dist/web/app.js`，后端只用 Node 标准库——用户 `npm i -g` 时零传递依赖安装。
-- **`publishConfig.registry` 钉住 `registry.npmjs.org`**：CI 里本来就是它；钉在 manifest 里，是让发布目标不取决于运行环境的 `~/.npmrc`。
-- **semver：0.x 保留破坏性余地**（尤其 CLI 参数与端口/token 行为）。**1.0.0 是结论不是起点**——本工具的核心承诺是只读与零副作用，1.0.0 应当是这些承诺被两层验证覆盖、且三端真机验过之后的结果。
+- [清单](../package.json)指定 npm 官方 registry，`prepublishOnly` 重新构建。前端依赖随构建打包，后端只用 Node 标准库。
+- [check-pack](../scripts/check-pack.mjs)读取实际打包清单，只允许 `bin/`、`dist/`、README 及译文、LICENSE 和 `package.json`。根目录 README 可能被自动收录，不能只检查 `files`。`assets/` 供文档和官网使用。
+- `dependencies`、`optionalDependencies`、`peerDependencies` 均为空或省略。
 
-发布的**步骤**照 [`../RELEASING.md`](../RELEASING.md) 走，不凭记忆敲。
+## 桌面验收
+
+自动化覆盖平台命令和参数。真实桌面验证默认浏览器能打开、改动能展示并自动刷新、关闭后空闲退出。分别用全局安装、npx 和本地构建测试。**1.0.0 要求三平台验收和全部门禁通过。**
+
+| 状态 | 记录与下一步 |
+|---|---|
+| macOS、Windows 已验 | 2026-08-22 三种安装方式均通过。Windows 同时覆盖 npm 生成的命令入口 |
+| Linux 桌面待验 | 阻塞 1.0.0，日常发版可继续。验证 `xdg-open` 真正打开浏览器，实测[命令行 token 可见时长](design/server.md#本地安全)。无桌面时脚本过早退出，会低估时长 |
+| npm 暗色截图待验 | 发布后在 npmjs.com 切暗色。若相对 `srcset` 也能改写，同步调整两份 README 和[截图说明](design/site.md#更新截图) |
+| 已知限制 | [主题与布局尺寸](design/web.md#主题开关)只保证同一实例刷新后保留 |
+
+## 人工性能检查
+
+- 首屏渲染 ≤ 1s。浏览器已运行，排除首次 npx 下载与解包。见[首屏实测](decisions/toolchain.md)。
+- 空闲时原生监听 CPU 接近零，轮询低于 1%。保持 SSE 连接采样 30s，见[监听实测](decisions/watch.md)。
+- 配色、截断、实际滚动和刷新延迟在浏览器里核对。可重复断言的行为放进 CI。

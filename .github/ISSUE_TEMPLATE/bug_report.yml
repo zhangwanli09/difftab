@@ -5,12 +5,10 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for the report. difftab shows what `git status` and `git diff HEAD` say,
-        so the most useful bug reports compare the two.
-
-        **If you believe difftab wrote to your repository**, that is a critical bug —
-        please say so up front and include the output of `git status` and `git reflog`
-        from before and after, if you have it.
+        For missing changes, compare the view with `git status` and `git diff HEAD`.
+        **Report suspected repository writes first.** Include before and after
+        `git status` and `git reflog` output if available.
+        Remove private data and session URLs from all output.
 
   - type: textarea
     id: what
@@ -25,8 +23,7 @@ body:
     attributes:
       label: How to reproduce
       description: |
-        The repository state matters more than the steps. If you can, describe it as git
-        commands that build a repository where the problem shows up.
+        Include Git commands to recreate the repository state if possible.
       placeholder: |
         git init repro && cd repro
         …
@@ -56,8 +53,7 @@ body:
     attributes:
       label: Does it involve auto-refresh?
       description: |
-        The file watcher runs in one of three tiers picked from your Node version and
-        platform, and they behave differently by design — so this changes where to look.
+        Check the page for a Polling badge when the problem occurs.
       options:
         - "No"
         - "Yes — and the page showed the \"Polling\" badge"
@@ -69,5 +65,5 @@ body:
     id: output
     attributes:
       label: Terminal output
-      description: Anything difftab printed. Automatically formatted as code.
+      description: Paste relevant messages with the session URL removed.
       render: text

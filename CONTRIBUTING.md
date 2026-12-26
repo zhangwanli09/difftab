@@ -1,14 +1,10 @@
 # Contributing to difftab
 
-Requirements and design live in [`docs/`](docs/README.md) and are written in Chinese.
-**Update the requirements there before changing the code.**
-
 ## Before you open a pull request
 
-- Read the [Non-goals](docs/spec.md#明确不做non-goals) before adding a feature.
-- Read every design document that matches your change in the [routing table](AGENTS.md#改动前必读).
-- Open an issue first for anything beyond a bug fix. It saves you writing code against a
-  design decision that was already made and written down.
+1. For changes beyond a bug fix, open an issue first. Check the [product scope](docs/spec.md#明确不做non-goals) before proposing a feature.
+2. Read the matching [design documents](AGENTS.md#改动前必读). Update [requirements and design](docs/README.md) before implementing a behavior change.
+3. Write user-facing text in English. Use Chinese for internal documentation, test names and code comments.
 
 ## The read-only promise is not negotiable
 
@@ -19,8 +15,12 @@ checkout. The [Git design](docs/design/git.md) covers product calls, and the
 
 ## Setting up
 
+Use Git and the Node version in the [CI build job](.github/workflows/ci.yml).
+Build tools require a newer Node than the published CLI. Use the pnpm version
+in [packageManager](package.json).
+
 ```bash
-pnpm install --frozen-lockfile   # pnpm version is pinned by packageManager
+pnpm install --frozen-lockfile
 pnpm build
 ```
 
@@ -42,9 +42,8 @@ pnpm dev                        # terminal B
 The backend exits 45 seconds after the last client disconnects. If that is too fast while
 you are working, raise `DIFFTAB_IDLE_MS`.
 
-`npx difftab` inside this repository does **not** fetch the published package: npm sees that
-the local `package.json` is itself `difftab`, links the working tree, and runs your `dist/`
-(so `pnpm build` first). To exercise the published one, run it from another directory.
+To test the published package, follow the [release checks](RELEASING.md#after-publishing).
+Inside this checkout, `npx difftab` can run the local build.
 
 ## Gates
 
@@ -58,33 +57,25 @@ pnpm build
 pnpm test:smoke
 ```
 
-The [gate reference](docs/gates.md#门禁--它挡住哪条静默故障) lists the full set of checks,
+The [gate reference](docs/gates.md#按改动选择检查) lists the full set of checks,
 what each catches, and where CI runs it.
 
 ## Commits and pull requests
 
-English, [Conventional Commits](https://www.conventionalcommits.org/):
-`<type>(<scope>): <description>`, where type is one of `feat` / `fix` / `docs` /
-`refactor` / `perf` / `test` / `build` / `ci` / `chore`, with `!` for breaking changes.
+Use English [Conventional Commits](https://www.conventionalcommits.org/) for both commit subjects and PR titles.
 
-Imperative mood, subject with no trailing period, body wrapped at 72 and covering what
-and why rather than how.
+```text
+<type>(<scope>): <description>
+```
 
-`main` takes squash merges only, so **a pull request lands as one commit**. One pull
-request does one thing — don't mix a refactor into a feature change. Two consequences:
-
-- **The PR title follows the same format.** It becomes the subject of the commit on
-  `main`, which release-please uses for [versioning and release notes](RELEASING.md#how-a-release-happens).
-- **Branch commit messages end up in `main` too.** They are concatenated into the body of
-  the squashed commit, so a `wip` or `address review` stays in the history unless it is
-  tidied up at merge time.
+- Choose `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci` or `chore`. Add `!` before the colon for breaking changes.
+- Use the imperative mood and omit the final period. Wrap the body at 72 columns and explain what changed and why.
+- Keep each PR focused on one change. Squash merges use the PR title for [versioning and release notes](RELEASING.md#versioning). Review the combined commit body for temporary messages before merging.
 
 ## Reporting bugs
 
-Please include your OS, `node --version`, `git --version`, and the difftab version.
-If it involves auto-refresh, say whether the page showed the "Polling" badge: the watcher
-runs in one of three tiers picked from your Node version and platform, and they behave
-differently by design.
+Use the [bug report form](https://github.com/zhangwanli09/difftab/issues/new?template=bug_report.yml).
+Include a minimal reproduction and redact session URLs and private repository data.
 
 ## License
 

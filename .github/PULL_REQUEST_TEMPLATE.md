@@ -1,21 +1,17 @@
-<!--
-See CONTRIBUTING.md for the development setup, required checks and PR title format.
--->
+## What changed and why
 
-## What this changes
+<!-- Describe the previous behavior, the result, and the related issue. -->
 
-<!-- One or two sentences. Link the issue if there is one. -->
+## Verification
 
-## Why
-
-<!-- What was wrong, or what could not be done before. -->
-
-## Checklist
+<!-- List checks run, results, and any skipped checks with reasons. -->
 
 - [ ] `pnpm lint`, `pnpm typecheck` and `pnpm test` pass
-- [ ] `pnpm build` then `pnpm test:smoke` passes (smoke runs against `dist/`, so a stale
-      build fails in misleading ways)
-- [ ] Behaviour changes are reflected in `docs/` first
-- [ ] Every new unit test matches its Vitest project's `include` pattern
-- [ ] If this adds a gate or assertion, it was made to fail once, on purpose, to prove it
-      is wired up
+- [ ] `pnpm build` followed by `pnpm test:smoke` passes
+
+### Where applicable
+
+- [ ] Updated requirements and design before changing behavior
+- [ ] Verified new unit tests match their Vitest project
+- [ ] Confirmed new gates or assertions fail on the regression
+- [ ] Synced both READMEs and the website for user-facing changes

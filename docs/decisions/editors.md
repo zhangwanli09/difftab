@@ -1,6 +1,8 @@
 # 右侧面板：标签页、分屏与正文视图
 
-> 收录规则与实测环境见 [`README.md`](README.md)。其余前端决策见 [`web.md`](web.md)。
+> [实测环境与收录规则](README.md)。其余前端决策见 [`web.md`](web.md)。
+
+## 行号定位与图片刷新
 
 - **`position: sticky` 的滑动余量来自包含块，不是滚动容器**（Chrome 实测）：文件视图的行号槽 `sticky left-0` 长期不生效，因为它的包含块只有面板那么宽（960px），而横向滚动发生在外面那个 `<section>` 上、内容实测宽 9446px——**余量为 0 时 sticky 与 static 在页面上完全一样**，没有任何东西会响。给那一层 `w-max` 之后包含块与内容齐宽，行号槽的 `left` 实测从 -266 回到 320（= 面板左缘）。**代价是这个类只能给正文那一路**：`max-content` 下 `break-all` 不再起作用（它只降 min-content），一条 60 层的相对路径实测把提示行撑到 **1977px**、而面板 960px——去掉 `w-max` 后同一条回到 960px 正常折行。
 - **`<img src>` 字串不变时 Preact 不改属性、浏览器不重新请求**：SSE 刷新后 `loadDiff` 落进来的是新 payload 对象，两侧 `path` / `side` 一字不变——`v=` 不随内容变时右图停在旧的那张，控制台一条都不报。第一版把 `v=` 做成 `useMemo(() => Date.now(), [payload])`，图确实换了，代价是每一次无关文件的 SSE（`refresh()` 对活动 tab 无条件重取）都重挂两张图、重下最多 10MB 外加一次 `cat-file blob`，且依赖「`getJson` 永远给新对象、缓存永不去重」这条没写下来的契约。现在 `v=` 是后端给的内容身份（`ImageSide.version`）。

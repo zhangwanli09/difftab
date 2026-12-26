@@ -1,37 +1,19 @@
 # Releasing difftab
 
-Releases are cut by [release-please](https://github.com/googleapis/release-please) and
-published from CI by [`.github/workflows/release.yml`](.github/workflows/release.yml).
-Don't bump the version, edit `CHANGELOG.md`, tag, or publish by hand.
+[release-please](https://github.com/googleapis/release-please) manages versions, the changelog, tags and GitHub Releases. Only [the release workflow](.github/workflows/release.yml) publishes to npm.
 
 ## How a release happens
 
-1. Every push to `main` makes release-please open or update a release PR. It bumps
-   `package.json` and `.release-please-manifest.json` and writes the `CHANGELOG.md` entry
-   from the Conventional Commit subjects that landed since the last release. Since `main`
-   takes squash merges only, those subjects are the PR titles — write them for users.
-2. Merge the release PR when you want to ship. That push tags `vX.Y.Z` and creates the
-   GitHub Release.
-3. The same workflow then re-runs the whole `ci.yml` on the release commit (`gates`), and
-   only if every job is green, `npm publish`es it with npm trusted publishing (OIDC — no
-   token, no OTP).
-
-The re-run is not redundant: the release PR is opened with `GITHUB_TOKEN`, and GitHub does
-not trigger `pull_request` workflows for it, so the PR itself shows no checks.
+1. Pushes to `main` update the release PR when there are releasable changes. Review the version in `package.json` and `.release-please-manifest.json` and the generated `CHANGELOG.md` entry against the merged PR titles.
+2. Merge the release PR when ready to ship. Confirm the `vX.Y.Z` tag and GitHub Release point to the intended commit.
+3. Watch `gates` run [CI](.github/workflows/ci.yml) on that SHA. The bot-created PR may have no checks because it uses `GITHUB_TOKEN`.
+4. After all gates pass, `publish` checks out the same SHA and runs `npm publish` with OIDC. Complete the [registry checks](#after-publishing).
 
 ## Versioning
 
-Semver, driven by commit types. While in 0.x (`bump-minor-pre-major`):
+Under the [0.x configuration](release-please-config.json), fixes and performance improvements bump the patch version. Features and breaking changes bump the minor version. Mark breaking changes with `!` or a `BREAKING CHANGE:` footer. To request a specific version, include a footer such as `Release-As: 0.7.0` in a commit on `main`.
 
-- `fix`, `perf`, … → patch
-- `feat` → minor
-- breaking (`!` or a `BREAKING CHANGE:` footer) → minor
-
-To force a specific number, put `Release-As: 0.7.0` in the body of a commit on `main`.
-
-**1.0.0 is a conclusion, not a starting point**: it waits until every gate in
-[`docs/gates.md`](docs/gates.md) passes and all three platforms have been verified on real
-machines.
+Before 1.0.0, confirm that all [gates](docs/gates.md) pass and [desktop checks](docs/gates.md#桌面验收) are complete on all three platforms.
 
 ## One-time setup
 
@@ -42,18 +24,18 @@ machines.
 
 ## When something fails
 
-- **`gates` or `publish` failed** after the release PR merged: the tag and GitHub Release
-  already exist, and later pushes will not retry. Fix the cause (a flaky runner, the npm
-  trusted publisher setting), then `gh run rerun <run-id> --failed` — the re-run builds the
-  same release commit. If the release commit itself is broken, ship a fix; the next release
-  supersedes it.
-- **The registry lags**: right after publishing, `npm view difftab` may still show the
-  previous version for a couple of minutes. Do not republish.
+| Symptom | Action |
+|---|---|
+| No release PR | Check the merged subjects, the release-please job and the [Actions setting](#one-time-setup). |
+| Tag exists but `gates` or `publish` failed | Check the registry first. If unpublished, fix the runner or publisher configuration and run `gh run rerun <run-id> --failed`. Later pushes do not retry this release. |
+| The tagged code is broken | Merge a fix and release a new version. |
+| Publish succeeded but the registry still shows the old version | Wait a few minutes and query again. Avoid republishing. |
 
 ## After publishing
 
 - [ ] `npm view difftab version` shows the new version.
 - [ ] In some other git repository, `npx difftab@<version> --no-open` prints a URL and exits
-      on its own once idle. **Never run this inside this repo**: npm sees the local
-      `package.json` is itself `difftab` and runs your working tree instead of the registry
-      package.
+      on its own once idle.
+- [ ] Check the [dark screenshot on npm](docs/gates.md#桌面验收) while that item is pending.
+
+Run the package check outside this checkout because npm can resolve the local difftab binary here.

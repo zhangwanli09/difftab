@@ -16,7 +16,7 @@
   <a href="https://difftab.vercel.app/">Website</a> ·
   <a href="#installation">Install</a> ·
   <a href="#usage">Usage</a> ·
-  <a href="#why-difftab">Why</a> ·
+  <a href="#features">Features</a> ·
   <a href="#faq">FAQ</a> ·
   <a href="README.zh-CN.md">中文文档</a>
 </p>
@@ -28,64 +28,28 @@
   </picture>
 </p>
 
-A read-only, zero-dependency local viewer for your git working tree: the diff, the file
-tree and the branch status, refreshing itself while the agent keeps writing. Close the tab
-and it exits.
-
-## Why difftab
-
-You run Claude Code, Codex, OpenCode or another agent from a terminal. It finishes a task,
-and you want to see what it actually did. The agent's own diff scrolls past in the
-terminal, which is not the place to read a 300-line patch — so you open VS Code, or
-whatever IDE you keep around for this, not to edit anything, just to read the diff, glance
-at the tree, check the branch, and close it again.
-
-difftab is that half of the editor without the editor. One command, one tab, and only the
-three things you actually looked at. It only reads git, so it works with any agent, any
-language and any repository. And if an agent now writes all your code, you can uninstall
-the IDE.
-
-## Features
-
-- **The diff, the way an editor shows it** — staged, unstaged, untracked and conflicting
-  changes, side by side with syntax highlighting. Laid out like VS Code, so there is
-  nothing new to learn.
-- **The whole repository, not only what changed** — browse the file tree and open any file.
-- **Branch status you can trust** — ahead/behind, no upstream, detached HEAD, a rebase or
-  merge still in progress.
-- **Live while the agent writes** — the tab refreshes on its own as files change.
-- **Never writes to your repository** — read-only git only, enforced by CI gates rather
-  than by promise. Details under [Security](#security).
-- **Nothing to keep running** — starts instantly, zero dependencies, exits when you close
-  the tab.
+difftab shows your Git working tree in a read-only local browser tab and refreshes as files change.
+It works with any agent that writes to the working tree, with no integration required.
 
 ## Installation
 
-Requires **Node.js 22 or newer** on macOS, Windows or Linux. No other dependencies.
+Requires **Node.js 22+ and Git 2.11+** on macOS, Windows or Linux. The npm package has zero runtime dependencies.
 
 ```bash
 npm i -g difftab
 ```
 
-Or try it without installing:
-
-```bash
-npx difftab
-```
+To try it once, run `npx difftab` inside your repository. The first download may take a few seconds.
 
 ## Usage
-
-Run it inside any git repository:
 
 ```bash
 cd /path/to/your/repo
 difftab
 ```
 
-A browser tab opens with the current diff. Keep it open next to the agent: the tab
-refreshes as files change, and when you close it the process exits on its own. Running
-`difftab` again in the same repository reuses the running instance instead of starting a
-second one.
+Your default browser opens the repository. Running the command again reuses the same instance.
+After the last tab closes, the process exits after 45 idle seconds by default.
 
 | Option | What it does |
 |---|---|
@@ -93,66 +57,34 @@ second one.
 | `-v`, `--version` | Print the version and exit |
 | `-h`, `--help` | Print help and exit |
 
-There is nothing to configure: no port to pick, no config file.
+## Features
 
-## How it works
-
-`difftab` runs the same read-only git commands `git status` and `git diff HEAD` would, and
-serves the result from a local server on `127.0.0.1`. The page loads a patch when you click
-it and refreshes as files change; 45 seconds after the last tab closes, the process exits.
+- **Changes** groups conflicts, staged changes and working tree changes. Click a file to preview it, double-click to pin it, or choose `Open Changes` to read all patches in one tab.
+- **Diff** switches between side-by-side and inline layouts as the panel resizes. Expand context, hide whitespace changes or compare images.
+- **Files and Search** let you browse the tree, preview Markdown and search text. Use `⌘P` / `Ctrl+P` to open a file, `⇧⌘F` / `Ctrl+Shift+F` to search and `⌘\` / `Ctrl+\` to split the editor.
+- **History** lets you expand commits to inspect patches. Branch status shows ahead and behind counts, detached HEAD and ongoing merges or rebases. Upstream data reflects the last fetch.
 
 ## Security
 
-Read-only, local-only, nothing to trust but your own machine.
+difftab only reads your repository. CI checks Git commands against an allowlist using `GIT_TRACE` and compares `.git` snapshots before and after each test flow. See the [read-only checks](docs/design/build.md#只读性的验证方式).
 
-**It never writes to your repository.** difftab only ever runs read-only git commands — no
-stage, commit, discard, pull, push, branch or stash. Two gates enforce this on every
-change: a `GIT_TRACE` allowlist over every git invocation, and a byte-for-byte comparison
-of `.git` before and after. `dist/server/main.js` ships unminified, so you can audit it by
-hand.
-
-**Nothing leaves your machine.** The server binds `127.0.0.1`; the only HTTP request
-difftab makes is to localhost, to see whether an instance is already running for this
-repository. No telemetry, no account, no cloud.
-
-**The local page is locked down.** Each session gets a random token, handed to the browser
-once through the URL and then kept in an `HttpOnly; SameSite=Strict` cookie while the URL
-is redirected clean. Every request is checked against the `Host` header — the actual
-defense against DNS rebinding, rather than the token alone — and against `Origin`, and the
-page runs under a `default-src 'none'` CSP that also blocks framing, `<base>` rewriting and
-form submission. There is no development escape hatch: no environment variable relaxes any
-of those checks.
+The server listens only on `127.0.0.1`. No accounts, code uploads or telemetry. It checks `Host`, `Origin` and a session token, and restricts page resources with a Content Security Policy. **Keep the terminal URL private.** It contains the session token.
 
 ## FAQ
 
-**Does it work with my agent?** — Yes. difftab never talks to the agent — it only reads
-git — so anything that writes files into a git working tree looks the same to it: Claude
-Code, Codex, OpenCode, Aider, a human with vim.
+**Why does a file show the same patch in two groups?** The groups reflect Git status. Both show the working tree compared with `HEAD`. If you stage a change and then restore the working copy to its original contents, the patch can be empty.
 
-**Can I stage, commit or discard from it?** — No, and it never will be. Read-only is the
-product's core promise, not a missing feature; see [Non-goals](#non-goals).
+**Where did the changes go after my agent committed them?** Find the commit in `History` and choose `Open Changes` to read the full patch.
 
-**The UI says "Polling" — is something wrong?** — No. It means difftab could not use native
-file watching here: Node older than 24.14 on Linux, a repository on a network drive or a
-Docker volume, or an exhausted inotify quota. It runs `git status` every 1.5 seconds
-instead, so everything still refreshes; it may just land a second or two later.
+**What does Polling mean?** On some Linux setups or when native watching fails, difftab compares Git status about every 1.5 seconds. Further edits can leave the same status record. Reload the page if the view falls behind.
 
 ## Non-goals
 
-difftab is a viewer. Repository writes, code editing, accounts and cloud sync, and
-multi-user review workflows are permanently out of scope. See the
-[product boundaries](docs/spec.md#明确不做non-goals).
+Repository writes, code editing, accounts, cloud sync and multi-user review are [out of scope](docs/spec.md#明确不做non-goals).
 
 ## Contributing
 
-```bash
-pnpm install --frozen-lockfile
-pnpm build                       # frontend (Vite) + backend (tsdown)
-node bin/difftab.js              # inspect this checkout
-```
-
-See the [contributor guide](CONTRIBUTING.md) for development setup and checks.
-Requirements and design live in [`docs/`](docs/README.md).
+See the [contributor guide](CONTRIBUTING.md), [maintenance guide](docs/README.md) and [changelog](CHANGELOG.md).
 
 ## License
 
