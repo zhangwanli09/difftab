@@ -18,7 +18,7 @@
 | 旧 Node 提示 | 低于下限时退出码 1，stdout 为空，stderr 经管道收到提示且无语法错误 | old-node-guard |
 | 启动性能 | `pnpm bench:startup` 从启动到监听并打印 URL，预算 300ms，首次 HTTP 请求才取状态 | matrix |
 | 包内容与依赖 | `pnpm check:pack` 核对[发布产物](#发布产物约定) | build |
-| 全局安装 | `pnpm check:global` 验证 PATH 上的命令与零传递依赖。已全局安装 difftab 时脚本拒跑 | global-install，三平台 |
+| 全局安装 | `pnpm check:global` 验证 PATH 上的命令与零传递依赖。已全局安装 difftab 时脚本拒跑 | matrix，三平台 Node 22.0.x |
 | Linux 配额 | `pnpm check:inotify` 压低系统 inotify 配额后验证降级。使用可免密 sudo 的隔离 Linux 环境，核对确实运行而非 SKIP | inotify-quota |
 | 官网与资产 | `pnpm site:build` 后[预览构建产物](design/site.md)。命中部署路径的 PR 要看到预览检查，fork 需维护者授权 | Vercel，独立于发布 |
 | 发布提交 | [发布流程](../RELEASING.md)在发布 SHA 上复跑整份 CI，通过后再发布 | release.yml 的 gates |

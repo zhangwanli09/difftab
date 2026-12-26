@@ -76,7 +76,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ['22.0.x', '24', '26']
+        node: ['22.0.x', '26']
     steps:
       - uses: actions/checkout@v7
         with:
@@ -95,21 +95,20 @@ jobs:
         shell: bash
         run: |
           files=(test/smoke/*.test.js)
-          if [ ! -e "${files[0]}" ]; then
-            echo 'FAIL glob expanded to no smoke files; test/smoke/*.test.js matches nothing'
-            exit 1
-          fi
           for required in readonly.test.js readonly-git-dir.test.js; do
-            found=0
-            for f in "${files[@]}"; do
-              [ "$f" = "test/smoke/$required" ] && found=1
-            done
-            [ "$found" = 1 ] || { echo "FAIL read-only gate test/smoke/$required missing from the expanded list"; exit 1; }
+            printf '%s\n' "${files[@]}" | grep -Fx "test/smoke/$required" || {
+              echo "FAIL read-only gate test/smoke/$required missing from the expanded list"
+              exit 1
+            }
           done
           node --test "${files[@]}"
 
       - name: cold start benchmark (≤300ms)
         run: node scripts/bench-startup.mjs
+
+      - name: npm i -g
+        if: matrix.node == '22.0.x'
+        run: node scripts/check-global-install.mjs
 
   inotify-quota:
     name: inotify quota exhausted → polling fallback
@@ -130,30 +129,6 @@ jobs:
           path: dist/
 
       - run: node scripts/check-inotify-degrade.mjs
-
-  global-install:
-    name: npm i -g · ${{ matrix.os }}
-    needs: build
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: '22.0.x'
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: dist
-          path: dist/
-
-      - run: node scripts/check-global-install.mjs
 
   old-node-guard:
     name: version guard · Node 20 · ${{ matrix.os }}

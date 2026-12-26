@@ -82,6 +82,6 @@ src/web/**.tsx    →   vite   → dist/web/{index.html, app.js, app.css}   固�
 
 - **build** 使用 Active LTS。先安装 pnpm，再让 `setup-node` 缓存依赖。`check:bin` 构建后上传 `dist/`。体积只测一次，避免不同 Node 内置 zlib 带来 gzip 偏差。
 - **LTS 升级**同时更新 build、inotify-quota 和 [publish](../../.github/workflows/release.yml) 的 Node 版本。发布时会重新构建，Linux 配额测试必须能进入 [A 档](watch.md#三档)，否则 SKIP 也可能通过。[版本测试](../../test/unit/server/ci-node-version.test.ts)核对三处字面量和判档。
-- **matrix** 下载产物，在三平台和运行下限等版本直接用 `node --test` 跑 JS，保持零安装。Bash 展开冒烟文件后点名检查两份只读测试，再传同一数组运行。空匹配可能以 0 退出，用例总数无法证明两份测试都在，下限版 JUnit 也没有文件属性。
+- **matrix** 下载产物，在 Linux、macOS 和 Windows 上分别用 Node 22.0.x 和 26 执行 `node --test`，无需安装开发依赖。三平台在 Node 22.0.x 上复用同一份产物验证全局安装。Bash 展开冒烟文件后点名检查两份只读测试，再传同一数组运行。空匹配可能以 0 退出，用例总数无法证明两份测试都在，下限版 JUnit 也没有文件属性。
 - **old-node-guard** 在低于下限的 Node 直接运行入口，不下载产物。用管道收 stderr，文件重定向在 Windows 上同步写入，会掩盖提示丢失。
 - **冒烟初始化**由每个用例等待同一份记忆化 Promise。下限版 Node 不等待顶层异步 `before()`，`after()` 也可能提前清理，见[运行时实测](../decisions/runtime.md)。
