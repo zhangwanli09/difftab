@@ -18,6 +18,7 @@ import {
   keyOf,
   openEditor,
   pinEditor,
+  splitActiveEditor,
 } from '../../../src/web/state/editors';
 import {
   activateEditor,
@@ -1102,6 +1103,32 @@ describe('file tab 的改动标记', () => {
 
     const calls = stubEndpoints([file({ path: 'a.ts', unstaged: 'M' })]);
     await refresh();
+    expect(count(calls, '/api/diff')).toBe(1);
+    expect(fileMarkStates.value.get('a.ts')).toEqual([{ kind: 'modified', line: 2, count: 1 }]);
+  });
+
+  test.each(['关闭', '替换'] as const)(
+    '等新列表时%s最后一个全文标签，不再取回标记',
+    async (action) => {
+      repoState.value = emptyState;
+      const calls = stubEndpoints([file({ path: 'a.ts', unstaged: 'M' })]);
+      openFile('a.ts');
+      const pending = refresh();
+      if (action === '关闭') closeEditor('file:a.ts');
+      else openFile('b.ts');
+      await pending;
+      expect(count(calls, '/api/diff')).toBe(0);
+      expect(fileMarkStates.value.has('a.ts')).toBe(false);
+    },
+  );
+
+  test('等新列表时关闭分屏中的一份，另一组仍显示该文件时只取一次标记', async () => {
+    openWith([]);
+    splitActiveEditor();
+    const calls = stubEndpoints([file({ path: 'a.ts', unstaged: 'M' })]);
+    const pending = refresh();
+    closeEditor('file:a.ts');
+    await pending;
     expect(count(calls, '/api/diff')).toBe(1);
     expect(fileMarkStates.value.get('a.ts')).toEqual([{ kind: 'modified', line: 2, count: 1 }]);
   });
