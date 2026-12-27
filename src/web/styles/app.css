@@ -2,6 +2,7 @@
 @import "./hljs-theme.css";
 @import "./vscode-theme.css";
 
+@plugin "@tailwindcss/typography";
 @source "../";
 
 @layer base {
@@ -133,57 +134,25 @@
     ui-monospace, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
 }
 
-@layer components {
+@layer utilities {
   .markdown-body {
-    padding: 1.5rem 2rem;
-    font-size: 0.875rem;
-    line-height: 1.6;
-    overflow-wrap: anywhere;
-  }
-  .markdown-body > :first-child {
-    margin-top: 0;
-  }
-  .markdown-body :where(p, ul, ol, blockquote, pre, table, hr) {
-    margin-block: 0 1rem;
-  }
-  .markdown-body :where(h1, h2, h3, h4, h5, h6) {
-    margin-block: 1.5rem 1rem;
-    font-weight: 600;
-    line-height: 1.25;
-  }
-  .markdown-body :where(h1, h2) {
-    padding-bottom: 0.3em;
-    border-bottom: 1px solid var(--color-panel-border);
-  }
-  .markdown-body h1 {
-    font-size: 2em;
-  }
-  .markdown-body h2 {
-    font-size: 1.5em;
-  }
-  .markdown-body h3 {
-    font-size: 1.25em;
-  }
-  .markdown-body :where(h5, h6) {
-    font-size: 0.875em;
-  }
-  .markdown-body h6 {
-    color: var(--color-description-foreground);
-  }
-  .markdown-body :where(ul, ol) {
-    padding-left: 2em;
-  }
-  .markdown-body ul {
-    list-style: disc;
-  }
-  .markdown-body ol {
-    list-style: decimal;
-  }
-  .markdown-body :where(ul, ol) :where(ul, ol) {
-    margin-bottom: 0;
-  }
-  .markdown-body li + li {
-    margin-top: 0.25em;
+    --tw-prose-body: var(--color-editor-foreground);
+    --tw-prose-headings: var(--color-editor-foreground);
+    --tw-prose-bold: var(--color-editor-foreground);
+    --tw-prose-links: var(--color-text-link-foreground);
+    --tw-prose-counters: var(--color-description-foreground);
+    --tw-prose-bullets: var(--color-description-foreground);
+    --tw-prose-hr: var(--color-panel-border);
+    --tw-prose-quotes: var(--color-description-foreground);
+    --tw-prose-quote-borders: var(--color-panel-border);
+    --tw-prose-captions: var(--color-description-foreground);
+    --tw-prose-kbd: var(--color-editor-foreground);
+    --tw-prose-kbd-shadows: var(--color-panel-border);
+    --tw-prose-code: var(--color-editor-foreground);
+    --tw-prose-pre-code: var(--color-editor-foreground);
+    --tw-prose-pre-bg: var(--color-side-bar-background);
+    --tw-prose-th-borders: var(--color-panel-border);
+    --tw-prose-td-borders: var(--color-panel-border);
   }
   .markdown-body li:has(> input[type="checkbox"]),
   .markdown-body li:has(> p > input[type="checkbox"]) {
@@ -193,20 +162,6 @@
     margin: 0 0.25em 0.2em -1.4em;
     vertical-align: middle;
   }
-  .markdown-body blockquote {
-    padding: 0 1em;
-    border-left: 0.25em solid var(--color-panel-border);
-    color: var(--color-description-foreground);
-  }
-  .markdown-body hr {
-    border-top: 0.25em solid var(--color-panel-border);
-  }
-  .markdown-body a {
-    color: var(--color-text-link-foreground);
-  }
-  .markdown-body a:hover {
-    text-decoration: underline;
-  }
   .markdown-body .md-link {
     text-decoration: underline dotted;
   }
@@ -215,42 +170,20 @@
     border: 1px dashed var(--color-panel-border);
     color: var(--color-description-foreground);
   }
-  .markdown-body img {
-    display: inline;
-    max-width: 100%;
-  }
-  .markdown-body :where(code, pre) {
-    font-family: var(--font-mono);
-    font-size: 0.85em;
-  }
-  .markdown-body :not(pre) > code {
-    padding: 0.2em 0.4em;
-    border-radius: 0.375rem;
-    background-color: var(--color-diff-diagonal-fill);
-  }
-  .markdown-body pre {
-    padding: 1em;
-    overflow-x: auto;
-    overflow-wrap: normal;
-    border-radius: 0.375rem;
-    background-color: var(--color-side-bar-background);
-    line-height: 1.45;
+  .markdown-body pre > code {
+    font-size: inherit;
   }
   .markdown-body table {
     display: block;
-    width: max-content;
-    max-width: 100%;
     overflow-x: auto;
-    border-collapse: collapse;
   }
-  .markdown-body :where(th, td) {
-    padding: 0.375em 0.8125em;
-    border: 1px solid var(--color-panel-border);
+  .markdown-body :is(th, td)[align="left" i] {
+    text-align: left;
   }
-  .markdown-body th {
-    font-weight: 600;
+  .markdown-body :is(th, td)[align="center" i] {
+    text-align: center;
   }
-  .markdown-body tr:nth-child(2n) {
-    background-color: var(--color-side-bar-background);
+  .markdown-body :is(th, td)[align="right" i] {
+    text-align: right;
   }
 }

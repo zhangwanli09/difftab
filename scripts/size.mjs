@@ -14,8 +14,8 @@ const CSS_HINT =
 const BUDGETS = [
   { name: '前端 JS（明文）', match: /\.js$/, metric: 'plain', limit: 350 * 1024, hint: JS_HINT },
   { name: '前端 JS（gzip）', match: /\.js$/, metric: 'gzip', limit: 120 * 1024, hint: JS_HINT },
-  { name: '前端 CSS（明文）', match: /\.css$/, metric: 'plain', limit: 48 * 1024, hint: CSS_HINT },
-  { name: '前端 CSS（gzip）', match: /\.css$/, metric: 'gzip', limit: 10 * 1024, hint: CSS_HINT },
+  { name: '前端 CSS（明文）', match: /\.css$/, metric: 'plain', limit: 54 * 1024, hint: CSS_HINT },
+  { name: '前端 CSS（gzip）', match: /\.css$/, metric: 'gzip', limit: 11 * 1024, hint: CSS_HINT },
 ];
 
 const needsGzip = (path) => BUDGETS.some((b) => b.metric === 'gzip' && b.match.test(path));

@@ -229,7 +229,7 @@ export function MarkdownView({ path, content }: { path: string; content: string 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: 只代理原生链接，按 Enter 已触发 click。
     <article
-      class="markdown-body"
+      class="markdown-body prose prose-sm max-w-none wrap-anywhere px-8 py-6 prose-img:inline prose-img:my-0 prose-picture:inline prose-picture:my-0"
       onClick={(event) => {
         if (!(event.target instanceof Element)) return;
         const file = event.target.closest('a[data-file]')?.getAttribute('data-file');
