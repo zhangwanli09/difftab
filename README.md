@@ -60,7 +60,7 @@ After the last tab closes, the process exits after 45 idle seconds by default.
 ## Features
 
 - **Changes** groups conflicts, staged changes and working tree changes. Click a file to preview it, double-click to pin it, or choose `Open Changes` to read all patches in one tab.
-- **Diff** switches between side-by-side and inline layouts as the panel resizes. Expand context, hide whitespace changes or compare images.
+- **Diff** switches between side-by-side and inline layouts as the panel resizes. Wrap long lines, expand context, hide whitespace changes or compare images.
 - **Files and Search** let you browse the tree, preview Markdown and search text. Use `⌘P` / `Ctrl+P` to open a file, `⇧⌘F` / `Ctrl+Shift+F` to search and `⌘\` / `Ctrl+\` to split the editor.
 - **History** lets you expand commits to inspect patches. Branch status shows ahead and behind counts, detached HEAD and ongoing merges or rebases. Upstream data reflects the last fetch.
 

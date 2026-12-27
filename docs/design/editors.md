@@ -79,8 +79,8 @@
 | 正文 | 从左到右 | 条件 |
 |---|---|---|
 | 全文文本就绪 | Word Wrap、Copy file contents、Preview | 换行默认关，预览时隐藏。复制始终使用缓存原文，按钮按标签键重置反馈，复用[行内复制](changes.md#行内动作copy-path-与-open-file) |
-| 单文件补丁就绪 | Hide whitespace changes、版式、Preview | `text` 支持前两项，`untracked-text` 只支持版式。显示 SVG 预览时隐藏这两项 |
-| 多文件视图 | Hide whitespace changes、版式、Preview | 文件清单就绪且非空就显示前两项，避免随懒加载进出。已取的任一段有 `preview` 才显示预览按钮 |
+| 单文件补丁就绪 | Word Wrap、Hide whitespace changes、版式、Preview | `text` 支持前三项，`untracked-text` 支持换行和版式。显示 SVG 预览时隐藏前三项 |
+| 多文件视图 | Word Wrap、Hide whitespace changes、版式、Preview | 文件清单就绪且非空就显示前三项，避免随懒加载进出。已取的任一段有 `preview` 才显示预览按钮 |
 
 - 空白开关默认关，用固定名称和 `aria-pressed` 表示状态。切换时重取各组可见补丁和可见段。版式按钮写[目标版式](diff-render.md#版式按面板宽度自动切可手动固定)。
 - `Preview` 固定在最右端，避免切换时移动。SVG 看 `preview`，默认开。Markdown 只在全文看 `markdown: true`，默认关。两个信号独立，切换无需重新取正文。跳行时[源码优先](views.md#文件视图)，按钮同步显示未按下。

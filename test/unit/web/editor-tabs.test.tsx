@@ -444,7 +444,7 @@ describe('自动换行', () => {
     setFileState(path, { status: 'ready', payload });
   const toggle = () => container.querySelector<HTMLButtonElement>('button[aria-label="Word Wrap"]');
 
-  it('全文 tab 的文本就绪时画在复制左边；按图画着的 SVG、diff tab 都不画', async () => {
+  it('全文换行按钮在复制左边，预览时隐藏，文本补丁也能切换', async () => {
     pinned('file', 'src/a.ts');
     expect(toggle()).toBeNull();
     ready('src/a.ts', { kind: 'text', content: 'x\n' });
@@ -463,7 +463,12 @@ describe('自动换行', () => {
       payload: { kind: 'text', patch: 'diff --git a/src/b.ts b/src/b.ts\n', full: false },
     });
     await waitFor(() => expect(formatButton()).not.toBeNull());
-    expect(toggle()).toBeNull();
+    expect(toggle()?.getAttribute('aria-pressed')).toBe('false');
+    const before = calls.length;
+    toggle()?.click();
+    await waitFor(() => expect(toggle()?.getAttribute('aria-pressed')).toBe('true'));
+    expect(wordWrap.value).toBe(true);
+    expect(calls.length).toBe(before);
   });
 
   it('是一枚带按下态的开关，文案恒定；点一下翻全局开关、不发请求', async () => {
@@ -571,7 +576,12 @@ describe('SVG 预览', () => {
 
     setDiffState('logo.svg', readyDiff(PATCH));
     await waitFor(() => expect(toggle()).not.toBeNull());
-    expect(actionRow()).toEqual([whitespace(), formatButton(), toggle()]);
+    expect(actionRow()).toEqual([
+      container.querySelector('button[aria-label="Word Wrap"]'),
+      whitespace(),
+      formatButton(),
+      toggle(),
+    ]);
 
     openCommitEditor(SHA, 'logo.svg', undefined, true);
     setCommitDiffState(SHA, 'logo.svg', readyDiff(PATCH));
