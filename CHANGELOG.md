@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.16.0](https://github.com/zhangwanli09/difftab/compare/v0.15.1...v0.16.0) (2026-12-27)
+
+
+### Features
+
+* **web:** add word wrap to diff views ([#179](https://github.com/zhangwanli09/difftab/issues/179)) ([51be8f0](https://github.com/zhangwanli09/difftab/commit/51be8f085a17de7e775f87ee30548a98aedc436b))
+* **web:** open repository files from Markdown previews ([#180](https://github.com/zhangwanli09/difftab/issues/180)) ([c601c90](https://github.com/zhangwanli09/difftab/commit/c601c90ec5c94ba8011b5530beafbe8752fb162d))
+
+
+### Bug Fixes
+
+* **web:** skip change markers for closed file tabs during refresh ([#177](https://github.com/zhangwanli09/difftab/issues/177)) ([c8c13ea](https://github.com/zhangwanli09/difftab/commit/c8c13ea6813457cd78a9df1a59bb1aaee383b779))
+
 ## [0.15.1](https://github.com/zhangwanli09/difftab/compare/v0.15.0...v0.15.1) (2026-12-12)
 
 
