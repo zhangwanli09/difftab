@@ -6,6 +6,8 @@
 
 `pnpm check:bin` 自带构建。其余读取 `dist/` 的检查先跑 `pnpm build`，尤其是 `pnpm test:smoke`。
 
+前端体积上限见 [size.mjs](../scripts/size.mjs)。调整 CSS 预算时，先对照构建产物排除重复样式，再分别按明文和 gzip 实测值预留约 20% 的增长空间。
+
 | 改动 | 本地检查与通过条件 | CI 位置 |
 |---|---|---|
 | 架构、类型 | `pnpm lint` 检查导入方向，`pnpm typecheck` 检查前后端类型及运行时 API | build 用 `pnpm exec biome ci` 和类型检查 |

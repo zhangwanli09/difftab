@@ -64,6 +64,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.7",
     "@preact/signals": "2.11.0",
+    "@tailwindcss/typography": "0.5.20",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "^22.20.1",
     "diff": "8.0.4",
