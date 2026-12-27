@@ -11,6 +11,9 @@ on:
         type: string
         default: ''
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -49,17 +52,10 @@ jobs:
       - run: pnpm exec biome ci
       - run: pnpm run typecheck
       - run: pnpm run test
-
       - run: pnpm run check:bin
-
-      - name: bundle size gate
-        run: pnpm run size
-
-      - name: CSS cascade layering holds
-        run: pnpm run check:css
-
-      - name: published package contents clean
-        run: pnpm run check:pack
+      - run: pnpm run size
+      - run: pnpm run check:css
+      - run: pnpm run check:pack
 
       - uses: actions/upload-artifact@v7
         with:
@@ -81,6 +77,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+
+      - uses: actions/setup-node@v7
+        if: matrix.node == '22.0.x' && runner.os != 'macOS'
+        with:
+          node-version: 20
+
+      - name: Node 20 version guard
+        if: matrix.node == '22.0.x' && runner.os != 'macOS'
+        shell: bash
+        run: |
+          # Windows 写文件是同步的，只有管道能暴露退出时丢失 stderr 的问题。
+          status=0
+          err=$(node bin/difftab.js --version 2>&1 >out.txt) || status=$?
+          echo "exit=$status stderr=$err"
+          test "$status" -eq 1
+          test ! -s out.txt
+          [[ "$err" == *'requires Node.js'* && "$err" != *SyntaxError* ]]
 
       - uses: actions/setup-node@v7
         with:
@@ -129,34 +142,3 @@ jobs:
           path: dist/
 
       - run: node scripts/check-inotify-degrade.mjs
-
-  old-node-guard:
-    name: version guard · Node 20 · ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.ref }}
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 20
-
-      - name: friendly message below minimum Node, not SyntaxError
-        shell: bash
-        run: |
-          set +e
-          # Windows 写文件是同步的，只有管道能暴露退出时丢失 stderr 的问题。
-          err=$(node bin/difftab.js --version 2>&1 >out.txt)
-          status=$?
-          out=$(cat out.txt)
-          echo "exit=$status"; echo "stdout=[$out]"; echo "stderr=$err"
-          [ "$status" -eq 1 ]                        || { echo 'FAIL expected exit code 1'; exit 1; }
-          [ -z "$out" ]                              || { echo 'FAIL main module was loaded; the guard did not run before import'; exit 1; }
-          case "$err" in *SyntaxError*) echo 'FAIL crashed at parse time; the guard never got to run'; exit 1;; esac
-          case "$err" in *'requires Node.js'*) ;; *) echo 'FAIL no friendly message printed'; exit 1;; esac
-          echo 'PASS version guard works as expected on a real old Node'

@@ -17,7 +17,7 @@
 | Git 命令、端点、子进程 | 冒烟覆盖[两层只读验证](design/build.md#只读性的验证方式)和子进程调用点。新增路径接入 [runFullFlow](../test/smoke/helpers.js)，核对 trace 非空及 `.git` 快照 | matrix 点名两份只读测试并运行同一批文件 |
 | 前端、语言包、样式 | `pnpm size` 核对 JS、CSS 明文和 gzip 总量。`pnpm check:css` 检查层叠、变量、主题切换、hljs 配色引用、行号与 diff 规则 | build |
 | CLI 入口 | `pnpm check:bin` 核对 HEAD 和 index 可执行位，构建前后入口不变 | build |
-| 旧 Node 提示 | 低于下限时退出码 1，stdout 为空，stderr 经管道收到提示且无语法错误 | old-node-guard |
+| 旧 Node 提示 | 低于下限时退出码 1，stdout 为空，stderr 经管道收到提示且无语法错误 | matrix，Linux 和 Windows 的 Node 22.0.x 作业先运行 Node 20 |
 | 启动性能 | `pnpm bench:startup` 从启动到监听并打印 URL，预算 300ms，首次 HTTP 请求才取状态 | matrix |
 | 包内容与依赖 | `pnpm check:pack` 核对[发布产物](#发布产物约定) | build |
 | 全局安装 | `pnpm check:global` 验证 PATH 上的命令与零传递依赖。已全局安装 difftab 时脚本拒跑 | matrix，三平台 Node 22.0.x |
