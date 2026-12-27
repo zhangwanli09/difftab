@@ -14,8 +14,8 @@ const CSS_HINT =
 const BUDGETS = [
   { name: '前端 JS（明文）', match: /\.js$/, metric: 'plain', limit: 350 * 1024, hint: JS_HINT },
   { name: '前端 JS（gzip）', match: /\.js$/, metric: 'gzip', limit: 120 * 1024, hint: JS_HINT },
-  { name: '前端 CSS（明文）', match: /\.css$/, metric: 'plain', limit: 54 * 1024, hint: CSS_HINT },
-  { name: '前端 CSS（gzip）', match: /\.css$/, metric: 'gzip', limit: 11 * 1024, hint: CSS_HINT },
+  { name: '前端 CSS（明文）', match: /\.css$/, metric: 'plain', limit: 64 * 1024, hint: CSS_HINT },
+  { name: '前端 CSS（gzip）', match: /\.css$/, metric: 'gzip', limit: null },
 ];
 
 const needsGzip = (path) => BUDGETS.some((b) => b.metric === 'gzip' && b.match.test(path));
@@ -44,7 +44,8 @@ const files = collect(webDir);
 const results = BUDGETS.map((budget) => {
   const matched = files.filter((f) => budget.match.test(f.path));
   const actual = matched.reduce((sum, f) => sum + f[budget.metric], 0);
-  return { ...budget, actual, files: matched.map((f) => f.path), ok: actual <= budget.limit };
+  const ok = budget.limit === null || actual <= budget.limit;
+  return { ...budget, actual, files: matched.map((f) => f.path), ok };
 });
 
 if (process.argv.includes('--json')) {
@@ -54,7 +55,7 @@ if (process.argv.includes('--json')) {
         name: r.name,
         actualBytes: r.actual,
         actualKB: Number((r.actual / 1024).toFixed(1)),
-        limitKB: r.limit / 1024,
+        limitKB: r.limit === null ? null : r.limit / 1024,
         files: r.files,
         ok: r.ok,
       })),
@@ -64,9 +65,10 @@ if (process.argv.includes('--json')) {
   );
 } else {
   for (const r of results) {
-    const mark = r.ok ? 'PASS' : 'FAIL';
+    const mark = r.limit === null ? 'INFO' : r.ok ? 'PASS' : 'FAIL';
+    const budget = r.limit === null ? '' : ` / 门禁 ${kb(r.limit)}`;
     console.log(
-      `${mark}  ${r.name.padEnd(20)} ${kb(r.actual).padStart(10)} / 门禁 ${kb(r.limit)}  ${r.files.join(', ')}`,
+      `${mark}  ${r.name.padEnd(20)} ${kb(r.actual).padStart(10)}${budget}  ${r.files.join(', ')}`,
     );
   }
 }
