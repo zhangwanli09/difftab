@@ -14,6 +14,7 @@ import {
   type PatchRequest,
   type RenameInfo,
   repoState,
+  wordWrap,
 } from '../../../src/web/state/store';
 import { file, openPinned, repo, resetEditors, stubJsonBy, waitFor } from './helpers';
 
@@ -59,12 +60,36 @@ beforeEach(() => {
 
 afterEach(() => {
   render(null, container);
+  wordWrap.value = false;
   diffStates.value = new Map();
   activeGroup.value.width.value = SIDE_BY_SIDE_MIN_WIDTH;
   diffFormatOverride.value = null;
 });
 
 describe('DiffView', () => {
+  it('自动换行时并排两侧各自连续，逐行保留高亮，关闭后恢复横滚', async () => {
+    const line = `const next = "${'x'.repeat(300)}";`;
+    ready('a.ts', { kind: 'text', patch: patchFor(line), full: false });
+    show('a.ts');
+    wordWrap.value = true;
+    const insertion = () => container.querySelector('[data-line="insert"] [data-code]');
+    await waitFor(() => expect(insertion()?.textContent).toBe(line));
+    const code = () =>
+      [...container.querySelectorAll('[data-code]')].map((node) => node.textContent);
+    const context = 'export const keep = true;';
+    expect(code()).toEqual([context, 'const old = 1;', context, line]);
+    expect(container.querySelector('[data-diff-side="old"] del')).not.toBeNull();
+    expect(container.querySelector('[data-diff-side="new"] ins')).not.toBeNull();
+    expect(insertion()?.closest('.wrap-anywhere')).not.toBeNull();
+
+    toggleDiffOutputFormat(activeGroup.value.format);
+    await waitFor(() => expect(code()).toEqual([context, 'const old = 1;', line]));
+    expect(insertion()?.querySelector('ins')).not.toBeNull();
+    expect(insertion()?.textContent).toBe(line);
+    wordWrap.value = false;
+    await waitFor(() => expect(container.querySelector('.overflow-x-auto')).not.toBeNull());
+  });
+
   it('缓存里还没有这个路径时画一行加载中，不渲染空的 diff 容器', async () => {
     show('a.ts');
     await waitFor(() => expect(container.textContent).toContain('Loading…'));

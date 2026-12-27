@@ -34,19 +34,19 @@
 }
 
 @layer components {
-  tr[data-line="delete"] {
+  [data-line="delete"] {
     --diff-tint: var(--color-diff-removed-background);
     --diff-edge: var(--color-diff-removed-text-background);
   }
-  tr[data-line="insert"] {
+  [data-line="insert"] {
     --diff-tint: var(--color-diff-inserted-background);
     --diff-edge: var(--color-diff-inserted-text-background);
   }
-  tr[data-line="hunk"] {
+  [data-line="hunk"] {
     --diff-tint: var(--color-side-bar-background);
     color: var(--color-description-foreground);
   }
-  tr[data-line="empty"] {
+  [data-line="empty"] {
     --diff-tint: var(--color-diff-diagonal-fill);
   }
 }

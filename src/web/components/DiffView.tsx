@@ -23,6 +23,7 @@ import {
   type PatchRequest,
   type RenameInfo,
   shownPreview,
+  wordWrap,
 } from '../state/store';
 import { useGroup } from './group-context';
 import { Icon } from './Icon';
@@ -88,7 +89,10 @@ function Patch({
     );
   }
   return (
-    <div class="font-mono text-[13px] leading-5" style={{ '--diff-digits': digits }}>
+    <div
+      class={`font-mono text-[13px] leading-5 ${WORD_MARKS}`}
+      style={{ '--diff-digits': digits }}
+    >
       {table}
     </div>
   );
@@ -126,13 +130,11 @@ const NUMBER_WIDTH = {
 const PREFIX: Record<LineKind, string> = { context: '  ', delete: '- ', insert: '+ ' };
 
 const GUTTER_TABLE = 'border-separate border-spacing-0';
-const CODE_TABLE =
-  'min-w-full ' +
+const WORD_MARKS =
   '[&_del]:rounded-[0.2em] [&_del]:bg-diff-removed-text-background [&_del]:no-underline ' +
   '[&_ins]:rounded-[0.2em] [&_ins]:bg-diff-inserted-text-background [&_ins]:no-underline';
 
-const GUTTER =
-  'diff-gutter h-5 whitespace-nowrap text-right text-description-foreground select-none';
+const GUTTER = 'diff-gutter whitespace-nowrap text-right text-description-foreground select-none';
 const CODE = 'diff-code h-5 whitespace-pre pl-[0.5em]';
 
 const CELLS = {
@@ -201,7 +203,7 @@ function CodeCell({ row, side, fold }: { row: Row; side: Side; fold: Fold }) {
   if (!row.line) return null;
   return (
     <>
-      <span class="select-none">{PREFIX[row.line.kind]}</span>
+      <span class="shrink-0 whitespace-pre select-none">{PREFIX[row.line.kind]}</span>
       <span
         data-code
         class={row.line.language ? `hljs ${row.line.language}` : 'hljs'}
@@ -211,60 +213,71 @@ function CodeCell({ row, side, fold }: { row: Row; side: Side; fold: Fold }) {
   );
 }
 
-const unifiedNumbers = (line: DiffLine) => (
-  <>
-    <span class={UNIFIED_NUMBER}>{line.oldNo}</span>
-    <span class={UNIFIED_NEW_NUMBER}>{line.newNo}</span>
-  </>
-);
-
-const SPLIT_SCROLL = 'overflow-x-scroll overflow-y-hidden';
-
 type Side = 'unified' | 'old' | 'new';
-const SIDES: Record<
-  Side,
-  {
-    cells: (typeof CELLS)[keyof typeof CELLS];
-    numbers: (line: DiffLine) => ComponentChildren;
-    scroll: string;
-    outer: string;
-  }
-> = {
-  unified: { cells: CELLS.unified, numbers: unifiedNumbers, scroll: 'overflow-x-auto', outer: '' },
-  old: { cells: CELLS.split, numbers: (line) => line.oldNo, scroll: SPLIT_SCROLL, outer: 'w-1/2' },
-  new: {
-    cells: CELLS.split,
-    numbers: (line) => line.newNo,
-    scroll: SPLIT_SCROLL,
-    outer: 'w-1/2 border-l border-panel-border',
-  },
-};
+
+interface SideProps {
+  rows: Row[];
+  fold: Fold;
+  side: Side;
+}
+
+function lineNumbers(side: Side, line: DiffLine | null) {
+  if (side === 'old') return line?.oldNo;
+  if (side === 'new') return line?.newNo;
+  return (
+    <>
+      <span class={UNIFIED_NUMBER}>{line?.oldNo}</span>
+      <span class={UNIFIED_NEW_NUMBER}>{line?.newNo}</span>
+    </>
+  );
+}
+
+const dividerOf = (side: Side) => (side === 'new' ? 'border-l border-panel-border' : '');
+
+function WrappedSide({ rows, fold, side }: SideProps) {
+  const cells = side === 'unified' ? CELLS.unified : CELLS.split;
+  const divider = dividerOf(side);
+  return (
+    <div data-diff-side={side === 'unified' ? undefined : side} class="contents">
+      {rows.map((row) => (
+        <div key={row.key} data-line={lineOf(row)} class={`flex ${divider}`}>
+          <div class={`${cells.gutter} min-h-5 shrink-0`}>
+            {lineNumbers(side, 'line' in row ? row.line : null)}
+          </div>
+          <div class="diff-code flex min-w-0 flex-1 px-[0.5em] whitespace-pre-wrap wrap-anywhere">
+            <CodeCell row={row} side={side} fold={fold} />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function PatchTable({
   rows,
   fold,
   side,
   scrollRef,
-}: {
-  rows: Row[];
-  fold: Fold;
-  side: Side;
-  scrollRef?: Ref<HTMLDivElement>;
-}) {
-  const { cells, numbers, scroll, outer } = SIDES[side];
+}: SideProps & { scrollRef?: Ref<HTMLDivElement> }) {
+  const unified = side === 'unified';
+  const cells = unified ? CELLS.unified : CELLS.split;
+  const scroll = unified ? 'overflow-x-auto' : 'overflow-x-scroll overflow-y-hidden';
+  const outer = unified ? '' : `w-1/2 ${dividerOf(side)}`;
   return (
     <div class={`flex items-start ${outer}`}>
       <table class={GUTTER_TABLE}>
         <tbody>
           {rows.map((row) => (
             <tr key={row.key} data-line={lineOf(row)}>
-              <td class={cells.gutter}>{'line' in row && row.line && numbers(row.line)}</td>
+              <td class={`${cells.gutter} h-5`}>
+                {'line' in row && row.line && lineNumbers(side, row.line)}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
       <div ref={scrollRef ?? null} class={`min-w-0 flex-1 ${scroll}`}>
-        <table data-diff-side={side === 'unified' ? undefined : side} class={CODE_TABLE}>
+        <table data-diff-side={unified ? undefined : side} class="min-w-full">
           <tbody>
             {rows.map((row) => (
               <tr key={row.key} data-line={lineOf(row)}>
@@ -294,7 +307,11 @@ function UnifiedPatch({ blocks, fold }: { blocks: PreparedBlock[]; fold: Fold })
   });
   return (
     <div data-diff-layout="line-by-line">
-      <PatchTable rows={rows} fold={fold} side="unified" />
+      {wordWrap.value ? (
+        <WrappedSide rows={rows} fold={fold} side="unified" />
+      ) : (
+        <PatchTable rows={rows} fold={fold} side="unified" />
+      )}
     </div>
   );
 }
@@ -315,6 +332,22 @@ function SplitPatch({ blocks, fold }: { blocks: PreparedBlock[]; fold: Fold }) {
       right.push({ key: row.right ? keyOf(row.right) : `e${keyOf(anchor)}`, line: row.right });
     }
   }
+  if (wordWrap.value) {
+    return (
+      <div
+        data-diff-layout="side-by-side"
+        class="grid grid-flow-col grid-cols-2"
+        style={{ gridTemplateRows: `repeat(${left.length}, auto)` }}
+      >
+        <WrappedSide rows={left} fold={fold} side="old" />
+        <WrappedSide rows={right} fold={fold} side="new" />
+      </div>
+    );
+  }
+  return <ScrollingSplit left={left} right={right} fold={fold} />;
+}
+
+function ScrollingSplit({ left, right, fold }: { left: Row[]; right: Row[]; fold: Fold }) {
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

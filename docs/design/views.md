@@ -18,7 +18,7 @@
 
 ### 自动换行
 
-- **自动换行（`Word Wrap`，按钮见 [`editors.md`](editors.md) 的「动作区」）只管文件视图**，diff 表格照旧不折行（两张表逐行对齐全靠固定行高，见 [`diff-render.md`](diff-render.md)）。开着时：
+- 全文与 [diff](diff-render.md) 共用 [`Word Wrap` 开关](editors.md#动作区)。全文开启换行时：
   - **正文按行切成一行一个元素**，行号与代码同住一行（flex），折出来的几行由那一行自己撑高，行号自然落在逻辑行的第一行。切分用 diff2html 的 `closeTags`（`diff/render.ts` 的 `highlightLines`，仍是整份一次 `hljs.highlight`），不自己重写。**已知取舍**：跨行时同时开着两层以上的 span（多行的模板字符串插值）在下一行嵌套次序会颠倒，那几行颜色略怪——`closeTags` 上游如此。
   - **不套 `w-max`**（`max-content` 下一行都折不了），行号槽也就不必 `sticky`；超长且没有断点的词按 `wrap-anywhere` 折。行号槽按总行数的位数定宽，每行同宽。
   - **改动标记与跳行高亮带挂到行上**，不再按 `(line - 1) × 行高` 算：行高不再固定。标记是那一行行号格里贴右缘的一段（删除点画在第 `line` 行的顶边，`line` 比最后一行大一时画在最后一行的底边）；高亮带是那一行的底色，跳行即把那一行滚到竖直居中。

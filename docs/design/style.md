@@ -17,7 +17,7 @@
 
 ## diff 行的底色：两个变量、两个工具类
 
-**`DiffView` 只在每个 `<tr>` 上标 `data-line`，`app.css` 把它翻成两个变量，再由两个 `@utility` 读**：`--diff-tint` 是行底色，`--diff-edge` 是行号槽右边那条线；缺省即上下文行（没有 tint、线用 `--color-panel-border`）。删除行取 `--color-diff-removed-*`，插入行取 `--color-diff-inserted-*`，hunk 头取 `--color-side-bar-background`，并排的空位取 `--color-diff-diagonal-fill`。
+**`DiffView` 在横滚模式的 `<tr>` 或换行模式的行容器 `<div>` 上标 `data-line`（同一行左右两侧可能不同），`app.css` 把它翻成两个变量，再由两个 `@utility` 读**：`--diff-tint` 是行底色，`--diff-edge` 是行号槽右边那条线；缺省即上下文行（没有 tint、线用 `--color-panel-border`）。删除行取 `--color-diff-removed-*`，插入行取 `--color-diff-inserted-*`，hunk 头取 `--color-side-bar-background`，并排的空位取 `--color-diff-diagonal-fill`。
 
 - **翻译规则是 `@layer components` 里的普通规则，不是组件里的 arbitrary-property 类**：行的种类只有 `data-line` 一份来源；普通规则也不靠 Tailwind 扫字面量，一定进产物。比工具类低一层，组件上真要压一条颜色照样压得过。
 
@@ -27,7 +27,7 @@
 - **为什么经变量而不是各挂一个 `bg-*`**：同一个颜色两种用法（实心叠加 / 半透明），各挂各的就得每种行写两遍颜色，改一处漏一处。
 - **配上对的一删一增与纯增删同色**：只有词级标记多一档，整行不另起一种「改动行」底色（diff2html 有一档琥珀，我们从来没用过）——VS Code 的 diff 编辑器没有这一档区分。**这是取舍不是遗漏**。
 - **词级标记**是 `<del>` / `<ins>`，UA 样式是删除线与下划线，preflight 不撤它们；换成圆角底色（`--color-diff-*-text-background`）。
-- **词级标记的样式挂在表上**（`[&_del]` / `[&_ins]` 是后代选择器），一份类名管全表，不在每一格上重复。
+- **词级标记的样式挂在补丁的外层容器上**（`[&_del]` / `[&_ins]` 是后代选择器），两种版式和换行开关共用。
 - `check:css` 查 `.diff-gutter`、`.diff-code` 与文件视图行号槽要的 `.sticky` 三条规则在产物里（类名改成拼出来的，Tailwind 扫不到字面量，规则就静默消失）；真布局归人工。
 
 ## 全局控件

@@ -99,6 +99,7 @@ function actionsOf(editor: Editor | null): EditorActionState {
         preview: previewOf(payload) !== undefined,
         previewing,
         format: !previewing,
+        wrap: !previewing,
         whitespace: payload.kind === 'text' && !previewing,
       };
     }
@@ -129,6 +130,7 @@ function multiDiffActions(
     preview,
     previewing: preview && svgPreview.value,
     format: true,
+    wrap: true,
     whitespace: true,
   };
 }
@@ -338,40 +340,33 @@ function EditorActions({ group }: { group: EditorGroup }) {
       onClick={() => togglePreview(previewing, editor)}
     />
   );
-  const actions =
-    copyText !== null ? (
-      <>
-        {wrap && (
-          <Toggle
-            icon={TextWrap}
-            label="Word Wrap"
-            pressed={wordWrap.value}
-            onClick={toggleWordWrap}
-          />
-        )}
-        <CopyButton key={keyOf(editor)} text={copyText} label="Copy file contents" />
-      </>
-    ) : (
-      <>
-        {whitespace && (
-          <Toggle
-            icon={Pilcrow}
-            label="Hide whitespace changes"
-            pressed={ignoreWhitespace.value}
-            onClick={toggleIgnoreWhitespace}
-          />
-        )}
-        {format && (
-          <IconButton
-            {...FORMAT_TOGGLE[group.format.value]}
-            onClick={() => toggleDiffOutputFormat(group.format)}
-          />
-        )}
-      </>
-    );
   return (
     <span class="flex shrink-0 items-center px-1.5">
-      {actions}
+      {wrap && (
+        <Toggle
+          icon={TextWrap}
+          label="Word Wrap"
+          pressed={wordWrap.value}
+          onClick={toggleWordWrap}
+        />
+      )}
+      {copyText !== null && (
+        <CopyButton key={keyOf(editor)} text={copyText} label="Copy file contents" />
+      )}
+      {whitespace && (
+        <Toggle
+          icon={Pilcrow}
+          label="Hide whitespace changes"
+          pressed={ignoreWhitespace.value}
+          onClick={toggleIgnoreWhitespace}
+        />
+      )}
+      {format && (
+        <IconButton
+          {...FORMAT_TOGGLE[group.format.value]}
+          onClick={() => toggleDiffOutputFormat(group.format)}
+        />
+      )}
       {previewToggle}
     </span>
   );
