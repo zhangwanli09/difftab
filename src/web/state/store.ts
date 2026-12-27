@@ -303,8 +303,8 @@ export async function loadState(): Promise<boolean> {
   }
 }
 
-function forget(editor: Editor): void {
-  if (isOpenAnywhere(keyOf(editor))) return;
+function forget(editor: Editor | null): void {
+  if (editor === null || isOpenAnywhere(keyOf(editor))) return;
   switch (editor.kind) {
     case 'diff':
       diffCache.forget(editor.path);
@@ -354,20 +354,21 @@ export async function loadDiff(entry: FileEntry): Promise<void> {
 }
 
 export function selectFile(entry: FileEntry): void {
-  const replaced = openEditor('diff', entry.path);
-  if (replaced !== null) forget(replaced);
+  forget(openEditor('diff', entry.path));
   void loadDiff(entry);
 }
 
 export async function refresh(): Promise<void> {
   if (activeTab.value === 'files') refreshTree();
   const search = refreshSearch(activeTab.value === 'search');
-  const before = visibleEditors.value;
-  for (const editor of before) if (editor.kind === 'file') void loadFile(editor.path);
+  const fetchedFiles = new Set<string>();
+  for (const editor of visibleEditors.value) {
+    if (editor.kind !== 'file') continue;
+    fetchedFiles.add(editor.path);
+    void loadFile(editor.path);
+  }
 
   if (!(await loadState())) return;
-  const filePaths = new Set(before.filter((editor) => editor.kind === 'file').map((e) => e.path));
-  const marks = [...filePaths].map(loadFileMarks);
   const history = historyVisible.value ? ensureHistory(repoState.value) : null;
   const files = repoState.value?.files ?? [];
   const byPath = new Map(files.map((file) => [file.path, file]));
@@ -394,11 +395,12 @@ export async function refresh(): Promise<void> {
       changeSegments.forgetWhere((path) => !byPath.has(path));
   });
 
-  const fetched = new Set(before.filter((editor) => editor.kind === 'file').map(keyOf));
-  const fetches = visibleEditors.value
-    .filter((editor) => !fetched.has(keyOf(editor)))
-    .map((editor) => refetch(editor));
-  await Promise.all([history, ...marks, ...fetches, search]);
+  const fetches = visibleEditors.value.map((editor) =>
+    editor.kind === 'file' && fetchedFiles.has(editor.path)
+      ? loadFileMarks(editor.path)
+      : refetch(editor),
+  );
+  await Promise.all([history, ...fetches, search]);
 }
 
 export function activateEditor(key: EditorKey, group = activeGroup.value): void {
@@ -489,8 +491,7 @@ export function openFile(
   path: string,
   { pinned = false, line }: { pinned?: boolean; line?: number } = {},
 ): void {
-  const replaced = openEditor('file', path, pinned);
-  if (replaced !== null) forget(replaced);
+  forget(openEditor('file', path, pinned));
   setReveal(path, line);
   void loadFileTab(path);
 }
@@ -566,8 +567,7 @@ function loadCommitDiff(editor: Extract<Editor, { kind: 'commit' }>): Promise<vo
 }
 
 export function selectCommitFile(sha: string, entry: CommitFileEntry): void {
-  const replaced = openCommitEditor(sha, entry.path, entry.oldPath);
-  if (replaced !== null) forget(replaced);
+  forget(openCommitEditor(sha, entry.path, entry.oldPath));
   const opened = activeEditor.value;
   if (opened !== null) void refetch(opened);
 }
@@ -647,8 +647,7 @@ function forgetCommitChanges(sha: string): void {
 }
 
 export function openCommitChanges(commit: CommitSummary): void {
-  const replaced = openCommitChangesEditor(commit.sha, commit.subject);
-  if (replaced !== null) forget(replaced);
+  forget(openCommitChangesEditor(commit.sha, commit.subject));
   ensureCommitDetail(commit.sha);
 }
 
@@ -683,8 +682,7 @@ export function expandChangesContext(path: string): void {
 }
 
 export function openChanges(): void {
-  const replaced = openChangesEditor();
-  if (replaced !== null) forget(replaced);
+  forget(openChangesEditor());
 }
 
 export function toggleIgnoreWhitespace(): void {
