@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.1](https://github.com/zhangwanli09/difftab/compare/v0.16.0...v0.16.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **web:** improve Markdown preview readability with Tailwind Typography ([#181](https://github.com/zhangwanli09/difftab/issues/181)) ([e3e191c](https://github.com/zhangwanli09/difftab/commit/e3e191cb0472ec7611e165bcc08f4c77be0246a3))
+
 ## [0.16.0](https://github.com/zhangwanli09/difftab/compare/v0.15.1...v0.16.0) (2026-12-27)
 
 
