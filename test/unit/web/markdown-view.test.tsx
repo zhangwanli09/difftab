@@ -1,11 +1,11 @@
 import { render } from 'preact';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FilePayload } from '../../../src/server/shared/protocol';
 import { FileView } from '../../../src/web/components/FileView';
 import { renderMarkdown, resolveRelative } from '../../../src/web/components/MarkdownView';
-import { setReveal } from '../../../src/web/state/editors';
+import { activeEditor, editors, openEditor, setReveal } from '../../../src/web/state/editors';
 import { markdownPreview } from '../../../src/web/state/store';
-import { resetEditors, setFileState, waitFor } from './helpers';
+import { resetEditors, setFileState, stubJson, waitFor } from './helpers';
 
 function dom(markdown: string, path = 'docs/guide.md'): HTMLElement {
   const host = document.createElement('div');
@@ -72,9 +72,9 @@ describe('renderMarkdown', () => {
     );
   });
 
-  it('链接：外链新开标签页带 rel；相对链接、# 锚点与 javascript: 都不给 href', () => {
+  it('链接：外链新开标签页带 rel；纯锚点和危险协议不可点击', () => {
     const host = dom(
-      '[ext](https://example.com) [mail](mailto:a@b.c) [top](#title) [rel](./other.md) [bad](javascript:alert(1))\n',
+      '[ext](https://example.com) [mail](mailto:a@b.c) [top](#title) [bad](javascript:alert(1))\n',
     );
     const anchors = [...host.querySelectorAll('a')];
     expect(anchors.map((a) => a.getAttribute('href'))).toEqual([
@@ -85,9 +85,35 @@ describe('renderMarkdown', () => {
     expect(anchors[0]?.getAttribute('rel')).toBe('noopener noreferrer');
     expect([...host.querySelectorAll('.md-link')].map((span) => span.textContent)).toEqual([
       'top',
-      'rel',
       'bad',
     ]);
+  });
+
+  it('明确指向目录的链接只显示文本，路径中间的相对目录仍可用于文件跳转', () => {
+    const host = dom(
+      '[设计](design/) [当前](.) [上级](..) [子目录](design/.) [返回](design/..) [编码](design%2F?x#y) [文件](./design/../guide.md)',
+      'docs/sub/README.md',
+    );
+    expect([...host.querySelectorAll('.md-link')].map((span) => span.textContent)).toEqual([
+      '设计',
+      '当前',
+      '上级',
+      '子目录',
+      '返回',
+      '编码',
+    ]);
+    expect(host.querySelectorAll('a')).toHaveLength(1);
+    expect(host.querySelector('a')?.getAttribute('data-file')).toBe('docs/sub/guide.md');
+  });
+
+  it('原始 HTML 只按 href 解析文件，不能伪造目标或绕过路径检查', () => {
+    const host = dom(
+      '<a href="/src/a.ts" data-file="fake">src</a> <a href="../../x">out</a> <a href="//example.com">ext</a> <a href="?q">query</a> <a href="%E0">bad</a> <a href="file:///x" data-file="fake">file</a>',
+    );
+    expect(
+      [...host.querySelectorAll('[data-file]')].map((a) => a.getAttribute('data-file')),
+    ).toEqual(['src/a.ts']);
+    expect(host.querySelectorAll('a')).toHaveLength(1);
   });
 
   it('图片：相对路径按 md 所在目录解析成 /api/blob，外链与越过仓库根的画成 alt 文本', () => {
@@ -156,6 +182,7 @@ describe('FileView 的 markdown 渲染档', () => {
 
   afterEach(() => {
     render(null, container);
+    vi.unstubAllGlobals();
   });
 
   it('开关默认关：按源码画；开着时换成渲染档，且不套 w-max', async () => {
@@ -167,6 +194,20 @@ describe('FileView 的 markdown 渲染档', () => {
     show('README.md', MD);
     await waitFor(() => expect(article()?.querySelector('h1')?.textContent).toBe('Title'));
     expect(container.querySelector('.w-max')).toBeNull();
+  });
+
+  it('点击链接内的代码固定打开目标文件，保留原预览且阻止浏览器导航', async () => {
+    const calls = stubJson({ kind: 'text', content: 'ok' });
+    markdownPreview.value = true;
+    openEditor('file', 'docs/a.md', false);
+    show('docs/a.md', { ...MD, content: '[`read`](../src/a%20b.ts?raw=1#part)' });
+    await waitFor(() => expect(article()?.querySelector('a code')).toBeTruthy());
+    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+    article()?.querySelector('a code')?.dispatchEvent(click);
+    expect(click.defaultPrevented).toBe(true);
+    expect(editors.value.map((e) => e.path)).toEqual(['docs/a.md', 'src/a b.ts']);
+    expect(activeEditor.value).toMatchObject({ kind: 'file', path: 'src/a b.ts', pinned: true });
+    expect(calls).toEqual(['/api/file?path=src%2Fa+b.ts']);
   });
 
   it('不带 markdown 字段的文本开关开着也按源码画——前端不判扩展名', async () => {
