@@ -1,5 +1,6 @@
 import { Marked } from 'marked';
 import { getHljs, languageOf } from '../diff/hljs';
+import { openFile } from '../state/store';
 import { blobUrl } from './ImageView';
 
 const ABSOLUTE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
@@ -107,15 +108,22 @@ export function resolveRelative(from: string, target: string): string | null {
   } catch {
     return null;
   }
+  if (ABSOLUTE.test(decoded) || decoded.includes('\\') || decoded.includes('\0')) return null;
+
+  const directories = decoded.split('/');
+  const filename = directories.pop();
+  if (!filename || filename === '.' || filename === '..') return null;
+
   const base = decoded.startsWith('/') ? [] : from.split('/').slice(0, -1);
-  for (const segment of decoded.split('/')) {
+  for (const segment of directories) {
     if (segment === '' || segment === '.') continue;
     if (segment === '..') {
       if (base.length === 0) return null;
       base.pop();
     } else base.push(segment);
   }
-  return base.length === 0 ? null : base.join('/');
+  base.push(filename);
+  return base.join('/');
 }
 
 function replaceWithSpan(element: Element, className: string): HTMLSpanElement {
@@ -126,17 +134,26 @@ function replaceWithSpan(element: Element, className: string): HTMLSpanElement {
   return span;
 }
 
-function cleanLink(element: Element, href: string | null): void {
+function cleanLink(element: Element, href: string | null, path: string): void {
   if (href === null) return;
   if (EXTERNAL.test(href)) {
     element.setAttribute('href', href);
     element.setAttribute('target', '_blank');
     element.setAttribute('rel', 'noopener noreferrer');
-  } else replaceWithSpan(element, 'md-link').title = href;
+    return;
+  }
+  const local = resolveRelative(path, href.trim());
+  if (local === null) {
+    replaceWithSpan(element, 'md-link').title = href;
+    return;
+  }
+  element.setAttribute('href', '#');
+  element.setAttribute('data-file', local);
+  if (!element.hasAttribute('title')) element.setAttribute('title', local);
 }
 
 function cleanImage(element: Element, src: string | null, path: string): void {
-  const local = src === null || ABSOLUTE.test(src) ? null : resolveRelative(path, src);
+  const local = src === null ? null : resolveRelative(path, src);
   if (local === null) {
     const alt = element.getAttribute('alt') ?? '';
     if (alt === '') element.remove();
@@ -175,7 +192,7 @@ function cleanTree(parent: Node, path: string): void {
     if (tag === 'input') {
       if (child.getAttribute('type') !== 'checkbox') child.remove();
       else child.setAttribute('disabled', '');
-    } else if (tag === 'a') cleanLink(child, href);
+    } else if (tag === 'a') cleanLink(child, href, path);
     else if (tag === 'img') cleanImage(child, src, path);
   }
 }
@@ -209,5 +226,18 @@ export function renderMarkdown(path: string, content: string): string {
 
 export function MarkdownView({ path, content }: { path: string; content: string }) {
   const html = renderMarkdown(path, content);
-  return <article class="markdown-body" dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: 只代理原生链接，按 Enter 已触发 click。
+    <article
+      class="markdown-body"
+      onClick={(event) => {
+        if (!(event.target instanceof Element)) return;
+        const file = event.target.closest('a[data-file]')?.getAttribute('data-file');
+        if (!file) return;
+        event.preventDefault();
+        openFile(file, { pinned: true });
+      }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 }

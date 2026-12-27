@@ -9,7 +9,7 @@
 | 种类与键 | 标签与入口 | 收到 SSE 后 |
 |---|---|---|
 | `diff:<path>` | 变更列表，文件名 | 所有组按路径核对，消失则关闭，改名则跟随。重取可见补丁 |
-| `file:<path>` | Files、Open file、Quick Open、搜索，文件名 | 重取可见全文。文件被删则显示错误，保留标签 |
+| `file:<path>` | Files、Open file、Quick Open、搜索、Markdown 预览中的文件链接，文件名 | 重取可见全文。文件被删则显示错误，保留标签 |
 | `commit:<sha>:<path>` | History 中的文件，文件名与短哈希 | 已加载提交保持不变。合并提交在正文说明与第一父比较 |
 | `commit-changes:<sha>` | 提交行的 Open Changes，短哈希与打开时带入的主题 | 复用提交详情，缺失或失败时可重试。`path` 存 sha |
 | `changes:` | Changes 分区的 Open Changes，标题 `Changes` | 清除消失的段，按可见性重取。空列表显示 `No changes`，保留标签。`path` 为空串 |
@@ -17,7 +17,7 @@
 ### 预览与固定
 
 - 单击已有标签只切换。新预览原位替换本组唯一的 `pinned === false` 标签，没有预览则追加。双击只调用幂等的 `pinEditor`，避免重复请求或取消固定。
-- `Open file` 和 Quick Open 直接固定已有标签或追加固定标签，保留原预览。多文件视图单击打开预览，双击标签固定。
+- `Open file`、Quick Open 和 Markdown 文件链接直接固定已有标签或追加固定标签，保留原预览。多文件视图单击打开预览，双击标签固定。
 - 关闭活动标签先选右邻，再选左邻。切侧栏、切列表版式或折叠目录都保留当前编辑器。切换活动文件时，[Files](sidebar.md#文件浏览器) 展开定位。标签不写入本地存储。
 
 ### SSE 刷新与缓存
