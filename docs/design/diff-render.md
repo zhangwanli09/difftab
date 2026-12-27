@@ -113,4 +113,4 @@
 
 ## 产物体积门禁
 
-先运行 `pnpm build`，再用 `pnpm size` 查看本次构建的体积和预算。预算以 [`scripts/size.mjs`](../../scripts/size.mjs) 为准，JS 和 CSS 各检查明文与 gzip 的总量。高亮语言是 JS 体积的主要来源，新增语言时核对预算余量。检查 CSS 改动时对照 `dist/web/app.css` 的增量，总量门禁只在超预算时失败。[决策与实测](../decisions/web.md)
+先运行 `pnpm build`，再用 `pnpm size` 查看本次构建的体积和预算。预算以 [`scripts/size.mjs`](../../scripts/size.mjs) 为准，JS 对明文和 gzip 分别设限，CSS 只对明文设限，gzip 仅供参考。高亮语言是 JS 体积的主要来源，新增语言时核对预算余量。检查 CSS 改动时对照 `dist/web/app.css` 的增量，总量门禁只在超预算时失败。[决策与实测](../decisions/web.md)

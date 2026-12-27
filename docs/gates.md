@@ -6,7 +6,7 @@
 
 `pnpm check:bin` 自带构建。其余读取 `dist/` 的检查先跑 `pnpm build`，尤其是 `pnpm test:smoke`。
 
-前端体积上限见 [size.mjs](../scripts/size.mjs)。调整 CSS 预算时，先对照构建产物排除重复样式，再分别按明文和 gzip 实测值预留约 20% 的增长空间。
+前端体积上限见 [size.mjs](../scripts/size.mjs)。调整 CSS 预算时，先对照构建产物排除重复样式，再按明文实测值预留增长空间。
 
 | 改动 | 本地检查与通过条件 | CI 位置 |
 |---|---|---|
@@ -15,7 +15,7 @@
 | 安装和钩子 | `pnpm install --frozen-lockfile` 成功，pre-commit 和 pre-push 实际写入。核对 [pnpm 配置](design/build.md#包管理器pnpm)和 `strictDepBuilds` | build 设 `LEFTHOOK=1` |
 | 运行时、协议、用户文案 | `pnpm test:smoke` 验证产物、后端只导入标准库、前端无 CJK。后端可见文案由单测检查 | matrix |
 | Git 命令、端点、子进程 | 冒烟覆盖[两层只读验证](design/build.md#只读性的验证方式)和子进程调用点。新增路径接入 [runFullFlow](../test/smoke/helpers.js)，核对 trace 非空及 `.git` 快照 | matrix 点名两份只读测试并运行同一批文件 |
-| 前端、语言包、样式 | `pnpm size` 核对 JS、CSS 明文和 gzip 总量。`pnpm check:css` 检查层叠、变量、主题切换、hljs 配色引用、行号与 diff 规则 | build |
+| 前端、语言包、样式 | `pnpm size` 检查 JS 明文、JS gzip 和 CSS 明文总量。CSS gzip 仅输出统计，不影响退出码。`pnpm check:css` 检查层叠、变量、主题切换、hljs 配色引用、行号与 diff 规则 | build |
 | CLI 入口 | `pnpm check:bin` 核对 HEAD 和 index 可执行位，构建前后入口不变 | build |
 | 旧 Node 提示 | 低于下限时退出码 1，stdout 为空，stderr 经管道收到提示且无语法错误 | matrix，Linux 和 Windows 的 Node 22.0.x 作业先运行 Node 20 |
 | 启动性能 | `pnpm bench:startup` 从启动到监听并打印 URL，预算 300ms，首次 HTTP 请求才取状态 | matrix |
