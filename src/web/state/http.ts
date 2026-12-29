@@ -27,6 +27,7 @@ export async function getJson<T>(url: string): Promise<T> {
 export interface Tickets {
   claim(key?: string): number;
   isCurrent(ticket: number, key?: string): boolean;
+  invalidate(key: string): void;
   pending(key?: string): boolean;
   release(ticket: number, key?: string): void;
 }
@@ -41,6 +42,9 @@ export function latestWins(): Tickets {
       return sequence;
     },
     isCurrent: (ticket, key = '') => latest.get(key) === ticket,
+    invalidate(key) {
+      latest.delete(key);
+    },
     pending: (key = '') => latest.has(key),
     release(ticket, key = '') {
       if (latest.get(key) === ticket) latest.delete(key);

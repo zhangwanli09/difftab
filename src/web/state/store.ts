@@ -47,7 +47,7 @@ import {
   visibleEditors,
 } from './editors';
 import { ensureCommitDetail, ensureHistory } from './history';
-import { getJson, latestWins, type Tickets, toMessage } from './http';
+import { getJson, latestWins, toMessage } from './http';
 import { removeFrom, setIn } from './immutable';
 import { refreshSearch } from './search';
 import { historyCollapsed } from './sidebar';
@@ -168,7 +168,12 @@ function patchQueryOf({ path, oldPath, sha }: PatchTarget): URLSearchParams {
 
 interface PathCache<T> {
   readonly states: Signal<ReadonlyMap<string, T>>;
-  readonly tickets: Tickets;
+  request<R>(
+    key: string,
+    load: () => Promise<R>,
+    ready: (payload: R) => void,
+    failed: (cause: unknown) => void,
+  ): Promise<void>;
   set(path: string, state: T): void;
   forget(path: string): void;
   forgetWhere(owned: (path: string) => boolean): void;
@@ -179,18 +184,28 @@ function pathCache<T>(): PathCache<T> {
   const tickets = latestWins();
   return {
     states,
-    tickets,
+    async request(key, load, ready, failed) {
+      const ticket = tickets.claim(key);
+      try {
+        const payload = await load();
+        if (tickets.isCurrent(ticket, key)) ready(payload);
+      } catch (cause) {
+        if (tickets.isCurrent(ticket, key)) failed(cause);
+      } finally {
+        tickets.release(ticket, key);
+      }
+    },
     set(path, state) {
       states.value = setIn(states.value, path, state);
     },
     forget(path) {
-      tickets.claim(path);
+      tickets.invalidate(path);
       states.value = removeFrom(states.value, path);
     },
     forgetWhere(owned) {
       if (!someKey(states.value, owned)) return;
       const kept = [...states.value].filter(([path]) => !owned(path));
-      for (const path of states.value.keys()) if (owned(path)) tickets.claim(path);
+      for (const path of states.value.keys()) if (owned(path)) tickets.invalidate(path);
       states.value = new Map(kept);
     },
   };
@@ -325,32 +340,32 @@ function forget(editor: Editor | null): void {
   }
 }
 
-export async function loadDiff(entry: FileEntry): Promise<void> {
+export function loadDiff(entry: FileEntry): Promise<void> {
   const { path } = entry;
-  const ticket = diffCache.tickets.claim(path);
   const rename = renameOf(entry);
   const key = editorKey('diff', path);
   const options = patchRequestOf(findEditor(key));
-  if (diffStates.value.get(path)?.status !== 'ready')
-    diffCache.set(path, { status: 'loading', rename, options });
-  try {
-    const query = patchQueryOf(entry);
-    setPatchQuery(query, options);
-    const payload = await getJson<DiffPayload>(`/api/diff?${query}`);
-    if (!diffCache.tickets.isCurrent(ticket, path)) return;
-    batch(() => {
-      diffCache.set(path, {
-        status: 'ready',
-        rename,
-        payload,
-        options: fetchedAs(options, payload),
-      });
-      if (unavailableAfter(options, payload)) setEditorContext(key, 'unavailable');
-    });
-  } catch (cause) {
-    if (!diffCache.tickets.isCurrent(ticket, path)) return;
-    diffCache.set(path, { status: 'error', rename, message: toMessage(cause) });
-  }
+  return diffCache.request(
+    path,
+    () => {
+      if (diffStates.value.get(path)?.status !== 'ready')
+        diffCache.set(path, { status: 'loading', rename, options });
+      const query = patchQueryOf(entry);
+      setPatchQuery(query, options);
+      return getJson<DiffPayload>(`/api/diff?${query}`);
+    },
+    (payload) =>
+      batch(() => {
+        diffCache.set(path, {
+          status: 'ready',
+          rename,
+          payload,
+          options: fetchedAs(options, payload),
+        });
+        if (unavailableAfter(options, payload)) setEditorContext(key, 'unavailable');
+      }),
+    (cause) => diffCache.set(path, { status: 'error', rename, message: toMessage(cause) }),
+  );
 }
 
 export function selectFile(entry: FileEntry): void {
@@ -473,18 +488,18 @@ const fileCache = pathCache<FileRequestState>();
 
 export const fileStates = fileCache.states;
 
-export async function loadFile(path: string): Promise<void> {
-  const ticket = fileCache.tickets.claim(path);
-  if (fileStates.value.get(path)?.status !== 'ready') fileCache.set(path, { status: 'loading' });
-  try {
-    const query = new URLSearchParams({ path });
-    const payload = await getJson<FilePayload>(`/api/file?${query}`);
-    if (!fileCache.tickets.isCurrent(ticket, path)) return;
-    fileCache.set(path, { status: 'ready', payload });
-  } catch (cause) {
-    if (!fileCache.tickets.isCurrent(ticket, path)) return;
-    fileCache.set(path, { status: 'error', message: toMessage(cause) });
-  }
+export function loadFile(path: string): Promise<void> {
+  return fileCache.request(
+    path,
+    () => {
+      if (fileStates.value.get(path)?.status !== 'ready')
+        fileCache.set(path, { status: 'loading' });
+      const query = new URLSearchParams({ path });
+      return getJson<FilePayload>(`/api/file?${query}`);
+    },
+    (payload) => fileCache.set(path, { status: 'ready', payload }),
+    (cause) => fileCache.set(path, { status: 'error', message: toMessage(cause) }),
+  );
 }
 
 export function openFile(
@@ -503,16 +518,16 @@ export const fileMarkStates = fileMarksCache.states;
 async function loadFileMarks(path: string): Promise<void> {
   const entry = entryByPath.value.get(path);
   if (entry === undefined || isAbsentFromHead(entry)) return fileMarksCache.forget(path);
-  const ticket = fileMarksCache.tickets.claim(path);
-  try {
-    const payload = await getJson<DiffPayload>(`/api/diff?${patchQueryOf(entry)}`);
-    if (!fileMarksCache.tickets.isCurrent(ticket, path)) return;
-    if (payload.kind !== 'text') return fileMarksCache.forget(path);
-    const marks = marksOf(parsePatch(payload.patch));
-    if (!sameMarks(fileMarkStates.value.get(path), marks)) fileMarksCache.set(path, marks);
-  } catch {
-    if (fileMarksCache.tickets.isCurrent(ticket, path)) fileMarksCache.forget(path);
-  }
+  return fileMarksCache.request(
+    path,
+    () => getJson<DiffPayload>(`/api/diff?${patchQueryOf(entry)}`),
+    (payload) => {
+      if (payload.kind !== 'text') return fileMarksCache.forget(path);
+      const marks = marksOf(parsePatch(payload.patch));
+      if (!sameMarks(fileMarkStates.value.get(path), marks)) fileMarksCache.set(path, marks);
+    },
+    () => fileMarksCache.forget(path),
+  );
 }
 
 const sameMarks = (a: readonly LineMark[] | undefined, b: readonly LineMark[]): boolean =>
@@ -527,36 +542,36 @@ const commitDiffCache = pathCache<DiffRequestState>();
 
 export const commitDiffStates = commitDiffCache.states;
 
-async function loadPatch(
+function loadPatch(
   cache: PathCache<DiffRequestState>,
   key: string,
   target: PatchTarget,
   options: PatchRequest,
   markUnavailable: () => void,
 ): Promise<void> {
-  const ticket = cache.tickets.claim(key);
   const rename = renameOf(target);
-  const current = cache.states.value.get(key);
-  cache.set(
+  return cache.request(
     key,
-    current?.status === 'ready'
-      ? { ...current, pending: options }
-      : { status: 'loading', rename, options },
+    () => {
+      const current = cache.states.value.get(key);
+      cache.set(
+        key,
+        current?.status === 'ready'
+          ? { ...current, pending: options }
+          : { status: 'loading', rename, options },
+      );
+      const query = patchQueryOf(target);
+      setPatchQuery(query, options);
+      const endpoint = target.sha === undefined ? '/api/diff' : '/api/commit-diff';
+      return getJson<DiffPayload>(`${endpoint}?${query}`);
+    },
+    (payload) =>
+      batch(() => {
+        cache.set(key, { status: 'ready', rename, payload, options: fetchedAs(options, payload) });
+        if (unavailableAfter(options, payload)) markUnavailable();
+      }),
+    (cause) => cache.set(key, { status: 'error', rename, message: toMessage(cause) }),
   );
-  try {
-    const query = patchQueryOf(target);
-    setPatchQuery(query, options);
-    const endpoint = target.sha === undefined ? '/api/diff' : '/api/commit-diff';
-    const payload = await getJson<DiffPayload>(`${endpoint}?${query}`);
-    if (!cache.tickets.isCurrent(ticket, key)) return;
-    batch(() => {
-      cache.set(key, { status: 'ready', rename, payload, options: fetchedAs(options, payload) });
-      if (unavailableAfter(options, payload)) markUnavailable();
-    });
-  } catch (cause) {
-    if (!cache.tickets.isCurrent(ticket, key)) return;
-    cache.set(key, { status: 'error', rename, message: toMessage(cause) });
-  }
 }
 
 function loadCommitDiff(editor: Extract<Editor, { kind: 'commit' }>): Promise<void> {
