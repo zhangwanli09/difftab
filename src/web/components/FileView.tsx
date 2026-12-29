@@ -1,11 +1,17 @@
 import { Component } from 'preact';
 import { useLayoutEffect, useMemo, useRef } from 'preact/hooks';
-import type { FilePayload, FilePreview } from '../../server/shared/protocol';
+import type { FilePayload } from '../../server/shared/protocol';
 import { getHljs, languageOf } from '../diff/hljs';
 import type { LineMark, MarkKind } from '../diff/marks';
 import { lineCountOf, splitHighlighted } from '../diff/render';
 import { revealRequest } from '../state/editors';
-import { fileMarkStates, fileStates, shownMarkdown, shownPreview, wordWrap } from '../state/store';
+import {
+  type FilePreviewMode,
+  fileMarkStates,
+  filePreviewOf,
+  fileStates,
+  wordWrap,
+} from '../state/store';
 import { ErrorDetail, Notice, Panel, tooLargeNotice } from './DiffView';
 import { ImageFile } from './ImageView';
 import { MarkdownView } from './MarkdownView';
@@ -238,19 +244,18 @@ function Payload({
   path,
   payload,
   preview,
-  rendered,
   wrap,
 }: {
   path: string;
   payload: FilePayload;
-  preview: FilePreview | undefined;
-  rendered: boolean;
+  preview: FilePreviewMode | undefined;
   wrap: boolean;
 }) {
-  if (preview !== undefined) return <ImageFile path={path} payload={preview} />;
+  if (preview?.kind === 'svg') return <ImageFile path={path} payload={preview.image} />;
   switch (payload.kind) {
     case 'text': {
-      if (rendered) return <MarkdownView path={path} content={payload.content} />;
+      if (preview?.kind === 'markdown')
+        return <MarkdownView path={path} content={payload.content} />;
       const request = revealRequest.value;
       const reveal = request?.path === path ? request : null;
       const marks = fileMarkStates.value.get(path) ?? NO_MARKS;
@@ -276,13 +281,10 @@ export function FileView({ path }: { path: string }) {
   const state = fileStates.value.get(path) ?? { status: 'loading' };
 
   const payload = state.status === 'ready' ? state.payload : null;
-  const preview = payload === null ? undefined : shownPreview(payload, path);
-  const previewing = preview !== undefined;
-  const rendered = payload !== null && shownMarkdown(payload, path);
+  const preview = payload === null ? undefined : filePreviewOf(payload, path)?.shown;
   const wrap = wordWrap.value;
-  const wide =
-    payload !== null && NEEDS_WIDE_BOX[payload.kind] && !previewing && !rendered && !wrap;
-  const fill = payload !== null && (FILLS_PANEL[payload.kind] || previewing);
+  const wide = payload !== null && NEEDS_WIDE_BOX[payload.kind] && preview === undefined && !wrap;
+  const fill = payload !== null && (FILLS_PANEL[payload.kind] || preview?.kind === 'svg');
 
   const body = (
     <>
@@ -294,13 +296,7 @@ export function FileView({ path }: { path: string }) {
         </Notice>
       )}
       {state.status === 'ready' && (
-        <Payload
-          path={path}
-          payload={state.payload}
-          preview={preview}
-          rendered={rendered}
-          wrap={wrap}
-        />
+        <Payload path={path} payload={state.payload} preview={preview} wrap={wrap} />
       )}
     </>
   );

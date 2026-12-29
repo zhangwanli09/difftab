@@ -22,19 +22,16 @@ import {
   commitChangesStates,
   commitDiffStates,
   type DiffRequestState,
+  diffPreviewOf,
   diffStates,
+  filePreviewOf,
   fileStates,
   ignoreWhitespace,
-  isMarkdown,
   isSegmentOf,
   moveEditorTo,
-  previewOf,
+  type PreviewAction,
   repoState,
-  shownMarkdown,
-  shownPreview,
-  svgPreview,
   toggleIgnoreWhitespace,
-  togglePreview,
   toggleWordWrap,
   wordWrap,
 } from '../state/store';
@@ -49,8 +46,7 @@ const TAB_CLASS = 'group flex shrink-0 items-center border-b text-sm';
 
 interface EditorActionState {
   copyText: string | null;
-  preview: boolean;
-  previewing: boolean;
+  preview: PreviewAction | null;
   format: boolean;
   whitespace: boolean;
   wrap: boolean;
@@ -58,8 +54,7 @@ interface EditorActionState {
 
 const NO_ACTIONS: EditorActionState = {
   copyText: null,
-  preview: false,
-  previewing: false,
+  preview: null,
   format: false,
   whitespace: false,
   wrap: false,
@@ -71,18 +66,14 @@ function actionsOf(editor: Editor | null): EditorActionState {
       return NO_ACTIONS;
     case 'file': {
       const state = fileStates.value.get(editor.path);
-      if (state?.status !== 'ready') return NO_ACTIONS;
+      if (state?.status !== 'ready' || state.payload.kind !== 'text') return NO_ACTIONS;
       const { payload } = state;
-      const markdown = isMarkdown(payload);
-      const previewing = markdown
-        ? shownMarkdown(payload, editor.path)
-        : shownPreview(payload, editor.path) !== undefined;
+      const preview = filePreviewOf(payload, editor.path);
       return {
         ...NO_ACTIONS,
-        copyText: payload.kind === 'text' ? payload.content : null,
-        preview: markdown || previewOf(payload) !== undefined,
-        previewing,
-        wrap: payload.kind === 'text' && !previewing,
+        copyText: payload.content,
+        preview,
+        wrap: !preview?.pressed,
       };
     }
     case 'diff':
@@ -93,14 +84,14 @@ function actionsOf(editor: Editor | null): EditorActionState {
           : diffStates.value.get(editor.path);
       if (state?.status !== 'ready' || !('patch' in state.payload)) return NO_ACTIONS;
       const { payload } = state;
-      const previewing = shownPreview(payload) !== undefined;
+      const preview = diffPreviewOf(payload);
+      if (preview?.pressed) return { ...NO_ACTIONS, preview };
       return {
         ...NO_ACTIONS,
-        preview: previewOf(payload) !== undefined,
-        previewing,
-        format: !previewing,
-        wrap: !previewing,
-        whitespace: payload.kind === 'text' && !previewing,
+        preview,
+        format: true,
+        wrap: true,
+        whitespace: payload.kind === 'text',
       };
     }
     case 'commit-changes': {
@@ -118,17 +109,15 @@ function multiDiffActions(
   states: ReadonlyMap<string, DiffRequestState>,
   owned: (key: string) => boolean,
 ): EditorActionState {
-  let preview = false;
+  let preview = null;
   for (const [key, state] of states) {
-    if (owned(key) && state.status === 'ready' && previewOf(state.payload)) {
-      preview = true;
-      break;
-    }
+    if (!owned(key) || state.status !== 'ready') continue;
+    preview = diffPreviewOf(state.payload);
+    if (preview) break;
   }
   return {
     ...NO_ACTIONS,
     preview,
-    previewing: preview && svgPreview.value,
     format: true,
     wrap: true,
     whitespace: true,
@@ -185,7 +174,7 @@ function viewOf(group: EditorGroup): GroupView {
       actionCount: computed(() => {
         const state = actions.value;
         return (
-          Number(state.preview) +
+          Number(state.preview !== null) +
           Number(state.copyText !== null) +
           Number(state.format) +
           Number(state.whitespace) +
@@ -331,14 +320,9 @@ function EditorActions({ group }: { group: EditorGroup }) {
   const view = viewOf(group);
   const editor = group.active.value;
   if (editor === null || view.actionCount.value === 0) return null;
-  const { copyText, preview, previewing, format, whitespace, wrap } = view.actions.value;
+  const { copyText, preview, format, whitespace, wrap } = view.actions.value;
   const previewToggle = preview && (
-    <Toggle
-      icon={Eye}
-      label="Preview"
-      pressed={previewing}
-      onClick={() => togglePreview(previewing, editor)}
-    />
+    <Toggle icon={Eye} label="Preview" pressed={preview.pressed} onClick={preview.toggle} />
   );
   return (
     <span class="flex shrink-0 items-center px-1.5">
