@@ -23,9 +23,14 @@
   - **`pnpm/action-setup` 的浮动标签 `v6` 与 `v6.0.10` 解析到同一个 commit**（GitHub API 实测），而 pnpm 12 的支持是 v6.1.0 才加的（pnpm/action-setup#288）；标签没跟上的问题在 #289，提出时尚未关闭。**它的 README 写明只支持到 pnpm 12**，后继是 `pnpm/setup`（只装 pnpm 11+ 的原生二进制，可顺带装 Node、默认自己跑 `pnpm install`）——升 pnpm 13 之前要先换掉它。
   - **Corepack 0.36.0 能跑 pnpm 12**（`corepack pnpm@12.16.1 --version` 下载 darwin-arm64 原生二进制后答 `12.16.1`）：给 Corepack 补 pnpm 12 支持的 nodejs/corepack#887 是关掉没合的，pnpm 那侧自己做了兼容。不用 Corepack 的理由仍只是它不再随 Node 分发。
 
+## CI 调度
+
+- 2026 年 12 月 29 日的 [macOS 作业](https://github.com/zhangwanli09/difftab/actions/runs/52543390554/job/162567181523)因 ARM64 容量不足未能分配机器。PR 保留 Linux 和 Windows，代价是 macOS 特有回归可能在合并后才发现。完整矩阵让两个 Node 版本在 macOS 上共用一次分配，仍可能排队。
+- 发布提交 `f783335` 的 [push CI](https://github.com/zhangwanli09/difftab/actions/runs/52092591229) 和 [发布门禁](https://github.com/zhangwanli09/difftab/actions/runs/52092591197) 各执行了八个作业。main 改由发布流程统一调度，避免同一提交重复验证，同时让发布独立于普通推送的取消策略。
+
 ## 发布方式
 
-- **发布由 release-please + npm trusted publishing 承担**（`.github/workflows/release.yml`）：合并 release PR 即打 tag、建 Release、写 `CHANGELOG.md`，再复跑整份 `ci.yml` 后经 OIDC 发布，无 token、无 OTP。**复跑不能省**：release PR 由 `GITHUB_TOKEN` 创建，GitHub 不为它触发 `pull_request` workflow，那份 PR 上一个检查都没有；不复跑时三平台冒烟对要发出去的 commit 一次都没跑过。用 `npm publish` 是因为 trusted publishing 走 npm CLI（≥ 11.5.1），而 pnpm 不委托 npm、拿不到这层鉴权。
+- **发布由 release-please + npm trusted publishing 承担**（`.github/workflows/release.yml`）：合并 release PR 即打 tag、建 Release、写 `CHANGELOG.md`，再对发布 SHA 运行整份 `ci.yml` 后经 OIDC 发布，无 token、无 OTP。**发布门禁不能省**：release PR 由 `GITHUB_TOKEN` 创建，可能没有触发 PR 检查；省略时三平台冒烟对要发出去的 commit 一次都没跑过。用 `npm publish` 是因为 trusted publishing 走 npm CLI（≥ 11.5.1），而 pnpm 不委托 npm、拿不到这层鉴权。
 
 ## 被排除的做法
 

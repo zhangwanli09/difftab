@@ -80,8 +80,11 @@ src/web/**.tsx    →   vite   → dist/web/{index.html, app.js, app.css}   固�
 
 构建工具对 Node 的要求高于产品运行下限。[CI](../../.github/workflows/ci.yml) 在一个环境构建，同一份产物跨平台验证。[门禁表](../gates.md#按改动选择检查)列出具体检查。
 
+- **调度**：PR 更新取消同一 PR 的旧检查。main 由 [Release](../../.github/workflows/release.yml) 串行运行 release-please，再调用 CI。普通推送只保留最新检查，即使 release-please 失败也检查推送的 SHA。发布门禁核对检出的 SHA。发布 SHA 与推送 SHA 相同时共用一套完整门禁，不同时另跑推送检查，两次调用隔离并发组和构建产物。发布门禁和 npm 发布各自串行排队。手动检查独立运行完整门禁。
+- **范围**：build 按[门禁表](../gates.md#按改动选择检查)选择步骤。PR 比较基线与合并结果，普通推送比较推送前后，重命名同时看新旧路径。基线不可用或没有差异时按产品改动处理。普通推送通过只读 Actions API 确认前一 SHA 的 Release 工作流已成功才裁剪检查，避免连续推送取消尚未完成的产品验证。查询失败也跑全套。发布与手动检查不按路径裁剪。
 - **build** 使用 Active LTS。先安装 pnpm，再让 `setup-node` 缓存依赖。`check:bin` 构建后上传 `dist/`。体积只测一次，避免不同 Node 内置 zlib 带来 gzip 偏差。
 - **LTS 升级**同时更新 build、inotify-quota 和 [publish](../../.github/workflows/release.yml) 的 Node 版本。发布时会重新构建，Linux 配额测试必须能进入 [A 档](watch.md#三档)，否则 SKIP 也可能通过。[版本测试](../../test/unit/server/ci-node-version.test.ts)核对三处字面量和判档。
-- **matrix** 下载产物，在 Linux、macOS 和 Windows 上分别用 Node 22.0.x 和 26 执行 `node --test`，无需安装开发依赖。三平台在 Node 22.0.x 上复用同一份产物验证全局安装。Bash 展开冒烟文件后点名检查两份只读测试，再传同一数组运行。空匹配可能以 0 退出，用例总数无法证明两份测试都在，下限版 JUnit 也没有文件属性。
+- **matrix** 下载产物。PR 跑 Linux 双版本和 Windows 22.0.x，main、发布和手动检查跑 Linux、macOS 和 Windows 三平台双版本（22.0.x 和 26）。macOS 在同一台机器依次切换版本。各平台执行 `node --test`，无需安装开发依赖。各平台在 Node 22.0.x 上复用同一份产物验证全局安装。[冒烟脚本](../../scripts/ci-smoke.sh) 固定 LF 行尾以兼容 Windows Bash，展开冒烟文件后点名检查两份只读测试，再传同一数组运行。空匹配可能以 0 退出，用例总数无法证明两份测试都在，下限版 JUnit 也没有文件属性。
+- **CI Passed** 用 Node.js 核对 build 成功且 matrix 与 inotify-quota 均符合计划。构建失败不启动下游测试，矩阵内各作业独立完成。缺失计划、意外跳过、取消或失败均不能通过汇总。
 - **旧版 Node 提示**在 Linux 和 Windows 的 Node 22.0.x 作业中验证。下载产物前先用 Node 20 直接运行入口，再切回矩阵版本。用管道收 stderr，文件重定向在 Windows 上同步写入，会掩盖提示丢失。
 - **冒烟初始化**由每个用例等待同一份记忆化 Promise。下限版 Node 不等待顶层异步 `before()`，`after()` 也可能提前清理，见[运行时实测](../decisions/runtime.md)。

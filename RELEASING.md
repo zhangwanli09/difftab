@@ -4,10 +4,10 @@
 
 ## How a release happens
 
-1. Pushes to `main` update the release PR when there are releasable changes. Review the version in `package.json` and `.release-please-manifest.json` and the generated `CHANGELOG.md` entry against the merged PR titles.
+1. Pushes to `main` update the release PR when there are releasable changes. The workflow checks the pushed commit even if release-please fails. When the release targets an earlier commit, the two commits get separate checks. Review the version in `package.json` and `.release-please-manifest.json` and the generated `CHANGELOG.md` entry against the merged PR titles.
 2. Merge the release PR when ready to ship. Confirm the `vX.Y.Z` tag and GitHub Release point to the intended commit.
 3. Watch `gates` run [CI](.github/workflows/ci.yml) on that SHA. The bot-created PR may have no checks because it uses `GITHUB_TOKEN`.
-4. After all gates pass, `publish` checks out the same SHA and runs `npm publish` with OIDC. Complete the [registry checks](#after-publishing).
+4. After `CI Passed` succeeds for the release SHA, `publish` checks out the same SHA and runs `npm publish` with OIDC. Publishing is serialized independently of ordinary CI. Complete the [registry checks](#after-publishing).
 
 ## Versioning
 
