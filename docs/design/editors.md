@@ -76,7 +76,7 @@
 
 ### 动作区
 
-按钮按所在组的活动标签和正文状态显示。图标与顺序见 [EditorTabs](../../src/web/components/EditorTabs.tsx)。开关全页共享，刷新后恢复默认。
+按钮按所在组的活动标签和正文状态显示。图标与顺序见 [EditorTabs](../../src/web/components/EditorTabs.tsx)。开关全页共享。同一实例内刷新后，[本地存储](web.md#主题开关)分别恢复 `Word Wrap` 和 `Hide whitespace changes` 的状态，版式与预览恢复默认。
 
 | 正文 | 从左到右 | 条件 |
 |---|---|---|

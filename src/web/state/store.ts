@@ -51,6 +51,7 @@ import { getJson, latestWins, toMessage } from './http';
 import { removeFrom, setIn } from './immutable';
 import { refreshSearch } from './search';
 import { historyCollapsed } from './sidebar';
+import { readStorage, writeStorage } from './storage';
 import { ancestorDirs, refreshTree } from './tree';
 
 export const repoState = signal<RepoState | null>(null);
@@ -92,13 +93,15 @@ function inFlightRequest(state: DiffRequestState | undefined): PatchRequest | nu
   return state?.status === 'ready' ? (state.pending ?? null) : null;
 }
 
-export const ignoreWhitespace = signal(false);
+const IGNORE_WHITESPACE_KEY = 'difftab:ignore-whitespace';
+export const ignoreWhitespace = signal(readStorage(IGNORE_WHITESPACE_KEY) === '1');
 
 export const svgPreview = signal(true);
 
 export const markdownPreview = signal(false);
 
-export const wordWrap = signal(false);
+const WORD_WRAP_KEY = 'difftab:word-wrap';
+export const wordWrap = signal(readStorage(WORD_WRAP_KEY) === '1');
 
 export interface PreviewAction {
   pressed: boolean;
@@ -711,11 +714,13 @@ export function openChanges(): void {
 
 export function toggleIgnoreWhitespace(): void {
   ignoreWhitespace.value = !ignoreWhitespace.value;
+  writeStorage(IGNORE_WHITESPACE_KEY, ignoreWhitespace.value ? '1' : null);
   for (const editor of visibleEditors.value) if (isPatchEditor(editor)) void refetch(editor);
 }
 
 export function toggleWordWrap(): void {
   wordWrap.value = !wordWrap.value;
+  writeStorage(WORD_WRAP_KEY, wordWrap.value ? '1' : null);
 }
 
 export function expandContext(key: EditorKey): void {

@@ -47,7 +47,7 @@ PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集
 | macOS、Windows 已验 | 2026-08-22 三种安装方式均通过。Windows 同时覆盖 npm 生成的命令入口 |
 | Linux 桌面待验 | 阻塞 1.0.0，日常发版可继续。验证 `xdg-open` 真正打开浏览器，实测[命令行 token 可见时长](design/server.md#本地安全)。无桌面时脚本过早退出，会低估时长 |
 | npm 暗色截图待验 | 发布后在 npmjs.com 切暗色。若相对 `srcset` 也能改写，同步调整两份 README 和[截图说明](design/site.md#更新截图) |
-| 已知限制 | [主题与布局尺寸](design/web.md#主题开关)只保证同一实例刷新后保留 |
+| 已知限制 | [主题、布局尺寸、自动换行与隐藏空白差异](design/web.md#主题开关)只保证同一实例刷新后保留 |
 
 ## 人工性能检查
 
