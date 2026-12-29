@@ -1,47 +1,73 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
   workflow_call:
     inputs:
+      release:
+        type: boolean
+        default: false
       ref:
         type: string
         default: ''
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}-${{ inputs.release && 'release' || 'push' }}
   cancel-in-progress: true
 
 jobs:
   build:
     name: build & static checks (Active LTS)
+    timeout-minutes: 15
+    outputs:
+      product: ${{ steps.plan.outputs.product }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 2
+
+      - name: Verify release commit
+        if: inputs.release
+        env:
+          RELEASE_SHA: ${{ inputs.ref }}
+        run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+
+      - id: plan
+        name: Select checks
+        env:
+          GH_TOKEN: ${{ github.event_name == 'push' && !inputs.release && github.token || '' }}
+          MODE: ${{ inputs.release && 'release' || github.event_name }}
+          BASE: ${{ !inputs.release && (github.event.pull_request.base.sha || github.event.before) || '' }}
+        run: node scripts/ci-plan.mjs
 
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: steps.plan.outputs.pack == 'true' || steps.plan.outputs.site == 'true'
 
       - uses: actions/setup-node@v7
+        if: steps.plan.outputs.pack == 'true' || steps.plan.outputs.site == 'true'
         with:
           node-version: 26
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+        if: steps.plan.outputs.pack == 'true' || steps.plan.outputs.site == 'true'
         env:
           LEFTHOOK: '1'
 
       - name: lefthook hooks written to .git/hooks
+        if: steps.plan.outputs.pack == 'true' || steps.plan.outputs.site == 'true'
         run: test -f .git/hooks/pre-commit && test -f .git/hooks/pre-push
 
       - name: pnpm settings only in pnpm-workspace.yaml, strictDepBuilds on
+        if: steps.plan.outputs.pack == 'true' || steps.plan.outputs.site == 'true'
         run: |
           node -e "if ('pnpm' in require('./package.json')) { console.error('package.json has a pnpm field; pnpm 11+ no longer reads it'); process.exit(1) }"
           if [ -f .npmrc ]; then
@@ -50,29 +76,42 @@ jobs:
           grep -qx 'strictDepBuilds: true' pnpm-workspace.yaml || { echo 'pnpm-workspace.yaml must set strictDepBuilds: true'; exit 1; }
 
       - run: pnpm exec biome ci
+        if: steps.plan.outputs.site == 'true'
       - run: pnpm run typecheck
+        if: steps.plan.outputs.site == 'true'
       - run: pnpm run test
+        if: steps.plan.outputs.product == 'true'
+      - run: pnpm run test test/unit/web/logo.test.ts test/unit/server/screenshots.test.ts
+        if: steps.plan.outputs.site == 'true' && steps.plan.outputs.product == 'false'
+      - run: pnpm run build
+        if: steps.plan.outputs.pack == 'true' && steps.plan.outputs.product == 'false'
       - run: pnpm run check:bin
+        if: steps.plan.outputs.product == 'true'
       - run: pnpm run size
+        if: steps.plan.outputs.product == 'true'
       - run: pnpm run check:css
+        if: steps.plan.outputs.product == 'true'
       - run: pnpm run check:pack
+        if: steps.plan.outputs.pack == 'true'
 
       - uses: actions/upload-artifact@v7
+        if: steps.plan.outputs.product == 'true'
         with:
-          name: dist
+          name: dist-${{ inputs.release && 'release' || 'push' }}
           path: dist/
           if-no-files-found: error
           retention-days: 3
 
   matrix:
-    name: smoke ${{ matrix.os }} · Node ${{ matrix.node }}
+    name: smoke ${{ matrix.os }} · Node ${{ matrix.os == 'macos-latest' && '22.0.x + 26' || matrix.node }}
     needs: build
+    if: needs.build.outputs.product == 'true'
+    timeout-minutes: 15
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ['22.0.x', '26']
+        include: ${{ fromJSON(needs.build.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,32 +139,31 @@ jobs:
           node-version: ${{ matrix.node }}
 
       - uses: actions/download-artifact@v8
+        id: dist
         with:
-          name: dist
+          name: dist-${{ inputs.release && 'release' || 'push' }}
           path: dist/
 
-      - name: smoke tests (against dist/)
-        shell: bash
-        run: |
-          files=(test/smoke/*.test.js)
-          for required in readonly.test.js readonly-git-dir.test.js; do
-            printf '%s\n' "${files[@]}" | grep -Fx "test/smoke/$required" || {
-              echo "FAIL read-only gate test/smoke/$required missing from the expanded list"
-              exit 1
-            }
-          done
-          node --test "${files[@]}"
-
-      - name: cold start benchmark (≤300ms)
-        run: node scripts/bench-startup.mjs
+      - run: bash scripts/ci-smoke.sh
 
       - name: npm i -g
         if: matrix.node == '22.0.x'
         run: node scripts/check-global-install.mjs
 
+      - uses: actions/setup-node@v7
+        if: runner.os == 'macOS' && !cancelled() && steps.dist.outcome == 'success'
+        id: mac26
+        with:
+          node-version: 26
+
+      - run: bash scripts/ci-smoke.sh
+        if: "!cancelled() && steps.mac26.outcome == 'success'"
+
   inotify-quota:
     name: inotify quota exhausted → polling fallback
     needs: build
+    if: needs.build.outputs.product == 'true'
+    timeout-minutes: 15
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -138,7 +176,28 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: dist
+          name: dist-${{ inputs.release && 'release' || 'push' }}
           path: dist/
 
       - run: node scripts/check-inotify-degrade.mjs
+
+  passed:
+    name: CI Passed
+    needs: [build, matrix, inotify-quota]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify required jobs
+        env:
+          BUILD: ${{ needs.build.result }}
+          PRODUCT: ${{ needs.build.outputs.product }}
+          MATRIX: ${{ needs.matrix.result }}
+          QUOTA: ${{ needs.inotify-quota.result }}
+        shell: node {0}
+        run: |
+          const { BUILD, PRODUCT, MATRIX, QUOTA } = process.env;
+          console.log({ BUILD, PRODUCT, MATRIX, QUOTA });
+          if (BUILD !== 'success' || !['true', 'false'].includes(PRODUCT)) process.exit(1);
+          const expected = PRODUCT === 'true' ? 'success' : 'skipped';
+          if (MATRIX !== expected || QUOTA !== expected) process.exit(1);

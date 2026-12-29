@@ -6,7 +6,7 @@
 
 本地开发用 `pnpm site:dev`。验证部署产物先跑 `pnpm site:build`，再用 `pnpm exec vite preview --config site/vite.config.ts` 打开。
 
-- **官网的构建检查是 Vercel 部署挂在 PR 上的那条状态检查，不得并进 `ci.yml`**：`ci.yml` 会被 `release.yml` 在 release commit 上复跑，并进去等于官网红了挡发版。没有 PR 上这道时 CI 全绿合进 main、部署才失败，线上静默停在上一版。**fork 来的 PR 受 Vercel 的 Git Fork Protection 约束，维护者在 Vercel 上授权后才构建**——未授权时那条检查根本不出现，不是绿，合并前要看一眼它在不在。
+- **官网的构建检查是 Vercel 部署挂在 PR 上的那条状态检查，不得并进 `ci.yml`**：`ci.yml` 会被 `release.yml` 在发布提交上调用，并进去等于官网红了挡发版。没有 PR 上这道时 CI 全绿合进 main、部署才失败，线上静默停在上一版。**fork 来的 PR 受 Vercel 的 Git Fork Protection 约束，维护者在 Vercel 上授权后才构建**——未授权时那条检查根本不出现，不是绿，合并前要看一眼它在不在。
 - **`vercel.json` 里四个键不能交给默认值**：`framework` 必须是 `null`（即 Other）——devDependencies 里有 vite，探测会认成 Vite 预设，去跑产品那份 `pnpm build`、拿 `dist/` 当站点；`buildCommand` / `outputDirectory` 因此显式指向 `site:build` / `site/dist`；`installCommand` 显式带 `--frozen-lockfile`，不赌 Vercel 的构建环境里有没有 `CI`。项目的 Root Directory 必须留在仓库根：页面引 `../assets/…`，锁文件也在根。
 - **`ignoreCommand` 的路径清单决定哪些提交会重新部署**（清单以 `vercel.json` 为准）：`assets` 在里面是因为截图由 Vite 从那里打包，`package.json` 是因为 `site:build` 写在那里。exit 0 是跳过，**漏列一项的症状是那类改动既不检查也不部署**。比较基准是本分支上次成功部署的 `VERCEL_GIT_PREVIOUS_SHA`；变量为空（分支首次推送）或那个 SHA 不在 depth=10 的浅克隆里时 `git diff` 以 128 退出，由末尾的 `|| exit 1` 归成「构建」——**这个 `|| exit 1` 不能删**，Vercel 只约定了 0 与 1。**不用 Vercel 文档示例里的 `HEAD^`**：PR 多提交时只比最后一个，前面改了 `site/`、最后一个只改 `src/` 的 PR 会被跳过。
 - **pnpm 版本按[包管理器约定](build.md#包管理器pnpm)以 `packageManager` 为准**：Vercel 按 `lockfileVersion: 9.0` 先选 pnpm 9/10，pnpm 自带的 `managePackageManagerVersions`（默认开）再切到 `packageManager` 那个版本。构建日志里版本对不上时，兜底是 Vercel 项目的环境变量 `ENABLE_EXPERIMENTAL_COREPACK=1`，那将是唯一一项不在 `vercel.json` 里的构建配置。
