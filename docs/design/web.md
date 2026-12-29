@@ -70,8 +70,8 @@
 
 - **「跟随系统」是属性不存在，不是 `data-theme="system"`**：CSS 不必为它写第三条规则，`localStorage` 里也只有两个合法值。
 - 接线在 `state/theme.ts`：一个模块级 signal + 一个 `effect` 接到 `document.documentElement`。**同一个 effect 顺带写 `localStorage`**——拆开就会出现「切了但没记住」，只在刷新后才看得见。
-- **`localStorage` 的读与写各自 `try/catch`，收在 `state/storage.ts` 一处**（主题与把手尺寸共用）：Safari 隐私模式下取值就会抛。抛了只在内存里生效；脏值退回跟随系统。
-- **进 `localStorage` 的只有两类：主题与三把把手调出的尺寸**，读写纪律相同。**但「跨会话」目前只到同一实例的刷新为止**：后端 `listen(0)` 端口随机，而 `localStorage` 按 origin（含端口）隔离，换一次启动就归零。**没有任何门禁看得见**（`theme.test.ts` 跑在同一个 happy-dom origin 里）；被排除的修法见 [`../decisions/web.md`](../decisions/web.md)。**把手尺寸因此也只保证「刷新后还在」**——那正是要它落盘的全部理由：拖好的版面不该被一次刷新打回默认。**其余页面状态——列表版式、分区折叠态、标签栏——不进 `localStorage`**：跨实例存不住，而单为刷新去记它们没人要过；要加时照把手这一份走，读写经 `storage.ts`、脏值退回缺省。
+- 主题、三把把手调出的尺寸和[编辑器动作区](editors.md#动作区)的自动换行、隐藏空白差异共用 `state/storage.ts`。读写 `localStorage` 各自捕获异常，存储不可用时只在内存中生效。无效值回退到各自的默认值。列表版式、分区折叠态和标签栏不写入本地存储。
+- **只保证同一实例内刷新后保留**。后端 `listen(0)` 随机分配端口，`localStorage` 按 origin（含端口）隔离。换端口后读不到原来的设置。单测只覆盖同一 origin，跨实例方案见[前端决策](../decisions/web.md)。
 - **在 `render()` 之前接线**，但**首帧仍可能闪一下系统色**：CSP 是 `script-src 'self'`，塞不了惯用的 pre-paint 内联脚本。代价只落在选了与系统相反档的人身上、闪一帧，为它开 `unsafe-inline` 或维护脚本 hash 不划算。
 - 控件只画图标，`title` 与 `aria-label` 分别是 `Follow system` / `Light` / `Dark`——三个词会跟项目名抢宽度。图标是 Lucide `Monitor` / `Sun` / `Moon`；`lucide-preact` 只进 `devDependencies`、构建期 tree-shake。
 
