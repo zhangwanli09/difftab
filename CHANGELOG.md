@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/zhangwanli09/difftab/compare/v0.16.1...v0.17.0) (2026-12-29)
+
+
+### Features
+
+* **web:** remember word wrap and whitespace preferences ([#190](https://github.com/zhangwanli09/difftab/issues/190)) ([1eb3405](https://github.com/zhangwanli09/difftab/commit/1eb340566d39d474b383817bd9e7662cb06556b2))
+
+
+### Bug Fixes
+
+* **web:** release editor request tickets after completion or eviction ([#185](https://github.com/zhangwanli09/difftab/issues/185)) ([0f12845](https://github.com/zhangwanli09/difftab/commit/0f12845f86af347c1ce89023e4c1e8b9a80beafb))
+
 ## [0.16.1](https://github.com/zhangwanli09/difftab/compare/v0.16.0...v0.16.1) (2026-12-27)
 
 
