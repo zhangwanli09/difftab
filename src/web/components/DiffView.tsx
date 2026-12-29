@@ -17,12 +17,12 @@ import { commitDetails } from '../state/history';
 import {
   commitDiffStates,
   type DiffRequestState,
+  diffPreviewOf,
   diffStates,
   expandContext,
   PATCH_DEFAULTS,
   type PatchRequest,
   type RenameInfo,
-  shownPreview,
   wordWrap,
 } from '../state/store';
 import { useGroup } from './group-context';
@@ -432,7 +432,7 @@ const FILLS_PANEL: Record<DiffPayload['kind'], boolean> = {
 
 export const fillsPanel = (state: DiffRequestState): boolean =>
   state.status === 'ready' &&
-  (FILLS_PANEL[state.payload.kind] || shownPreview(state.payload) !== undefined);
+  (FILLS_PANEL[state.payload.kind] || diffPreviewOf(state.payload)?.pressed === true);
 
 function Payload({
   path,
@@ -459,7 +459,7 @@ function Payload({
       onExpand={onExpand}
     />
   );
-  const preview = shownPreview(payload);
+  const preview = diffPreviewOf(payload)?.shown;
   if (preview !== undefined) return <ImageDiff sides={preview} sha={sha} />;
   switch (payload.kind) {
     case 'text':

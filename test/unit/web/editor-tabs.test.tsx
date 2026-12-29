@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DiffPayload, FilePayload } from '../../../src/server/shared/protocol';
+import { EditorGroupView } from '../../../src/web/components/EditorGroup';
 import { distinguishingDirs, EditorTabs } from '../../../src/web/components/EditorTabs';
 import {
   activeEditorKey,
@@ -11,6 +12,8 @@ import {
   openCommitEditor,
   openEditor,
   revealRequest,
+  setReveal,
+  splitActiveEditor,
 } from '../../../src/web/state/editors';
 import { diffFormatOverride, SIDE_BY_SIDE_MIN_WIDTH } from '../../../src/web/state/layout';
 import {
@@ -642,6 +645,44 @@ describe('SVG 预览', () => {
     expect(svgPreview.value).toBe(false);
   });
 
+  it('分屏跳行只让全文显示源码，同路径补丁仍预览，恢复后两组同步切换', async () => {
+    const left = activeGroup.value;
+    openPinned('file', 'logo.svg');
+    setFileState('logo.svg', {
+      status: 'ready',
+      payload: { kind: 'text', content: '<svg/>', preview: { size: 6, version: 'v1' } },
+    });
+    splitActiveEditor();
+    openPinned('diff', 'logo.svg');
+    setDiffState('logo.svg', readyDiff(PATCH));
+    setReveal('logo.svg', 1);
+    render(
+      <>
+        <EditorGroupView group={left} first />
+        <EditorGroupView group={activeGroup.value} first={false} />
+      </>,
+      container,
+    );
+    const buttons = () => [
+      ...container.querySelectorAll<HTMLButtonElement>('[aria-label="Preview"]'),
+    ];
+    const pressed = () => buttons().map((button) => button.getAttribute('aria-pressed'));
+    expect(pressed()).toEqual(['false', 'true']);
+    expect(container.querySelector('[data-reveal-line="1"]')).not.toBeNull();
+    expect(container.querySelectorAll('img')).toHaveLength(2);
+
+    toggle()?.click();
+    await waitFor(() => expect(pressed()).toEqual(['true', 'true']));
+    expect(container.querySelectorAll('img')).toHaveLength(3);
+    expect(revealRequest.value).toBeNull();
+
+    buttons()[1]?.click();
+    await waitFor(() => expect(pressed()).toEqual(['false', 'false']));
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('pre')).not.toBeNull();
+    expect(formatButton()).not.toBeNull();
+  });
+
   it('按钮数变了活动 tab 再滚一次：关预览时版式与忽略空白一起进场', async () => {
     const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
     pinned('diff', 'logo.svg');
@@ -691,14 +732,21 @@ describe('Markdown 预览', () => {
     stubJson(MD);
     openFile('README.md', { line: 3 });
     setFileState('README.md', { status: 'ready', payload: MD });
-    flush();
+    render(<EditorGroupView group={activeGroup.value} first={false} />, container);
     await waitFor(() => expect(toggle()?.getAttribute('aria-pressed')).toBe('false'));
     expect(markdownPreview.value).toBe(true);
 
+    expect(container.querySelector('pre')).not.toBeNull();
+    expect(container.querySelector('article')).toBeNull();
     toggle()?.click();
     expect(revealRequest.value).toBeNull();
     expect(markdownPreview.value).toBe(true);
     await waitFor(() => expect(toggle()?.getAttribute('aria-pressed')).toBe('true'));
+    expect(container.querySelector('article h1')?.textContent).toBe('Title');
+    expect(wrap()).toBeNull();
+    const write = stubClipboard();
+    copyButton()?.click();
+    expect(write).toHaveBeenCalledWith('# Title\n');
   });
 });
 

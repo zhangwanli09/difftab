@@ -100,34 +100,43 @@ export const markdownPreview = signal(false);
 
 export const wordWrap = signal(false);
 
-export function previewOf(payload: DiffPayload): ImagePreview | undefined;
-export function previewOf(payload: FilePayload): FilePreview | undefined;
-export function previewOf(
-  payload: DiffPayload | FilePayload,
-): ImagePreview | FilePreview | undefined;
-export function previewOf(
-  payload: DiffPayload | FilePayload,
-): ImagePreview | FilePreview | undefined {
-  return 'preview' in payload ? payload.preview : undefined;
+export interface PreviewAction {
+  pressed: boolean;
+  toggle: () => void;
 }
 
-export function shownPreview(payload: DiffPayload): ImagePreview | undefined;
-export function shownPreview(payload: FilePayload, path: string): FilePreview | undefined;
-export function shownPreview(
-  payload: DiffPayload | FilePayload,
-  path?: string,
-): ImagePreview | FilePreview | undefined {
-  const preview = previewOf(payload);
-  if (preview === undefined || !svgPreview.value) return undefined;
-  return path !== undefined && revealPending(path) ? undefined : preview;
+interface PreviewState<T> extends PreviewAction {
+  shown: T | undefined;
 }
 
-export const isMarkdown = (payload: FilePayload): boolean =>
-  payload.kind === 'text' && payload.markdown === true;
+export type FilePreviewMode = { kind: 'svg'; image: FilePreview } | { kind: 'markdown' };
 
-export function shownMarkdown(payload: FilePayload, path: string): boolean {
-  if (!isMarkdown(payload) || !markdownPreview.value) return false;
-  return !revealPending(path);
+function previewState<T>(content: T, preference: Signal<boolean>, path?: string): PreviewState<T> {
+  const pressed = preference.value && (path === undefined || !revealPending(path));
+  return {
+    pressed,
+    shown: pressed ? content : undefined,
+    toggle: () =>
+      batch(() => {
+        if (!pressed && path !== undefined) setReveal(path);
+        preference.value = !pressed;
+      }),
+  };
+}
+
+export function filePreviewOf(
+  payload: FilePayload,
+  path: string,
+): PreviewState<FilePreviewMode> | null {
+  if (payload.kind !== 'text') return null;
+  if (payload.markdown) return previewState({ kind: 'markdown' }, markdownPreview, path);
+  if (!payload.preview) return null;
+  return previewState({ kind: 'svg', image: payload.preview }, svgPreview, path);
+}
+
+export function diffPreviewOf(payload: DiffPayload): PreviewState<ImagePreview> | null {
+  if (!('preview' in payload) || !payload.preview) return null;
+  return previewState(payload.preview, svgPreview);
 }
 
 const patchRequestOf = (editor: Editor | undefined): PatchRequest => ({
@@ -707,16 +716,6 @@ export function toggleIgnoreWhitespace(): void {
 
 export function toggleWordWrap(): void {
   wordWrap.value = !wordWrap.value;
-}
-
-export function togglePreview(shown: boolean, editor: Editor): void {
-  const state = editor.kind === 'file' ? fileStates.peek().get(editor.path) : undefined;
-  const flag =
-    state?.status === 'ready' && isMarkdown(state.payload) ? markdownPreview : svgPreview;
-  batch(() => {
-    if (!shown && editor.kind === 'file') setReveal(editor.path);
-    flag.value = !shown;
-  });
 }
 
 export function expandContext(key: EditorKey): void {
