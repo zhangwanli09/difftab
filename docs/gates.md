@@ -23,7 +23,7 @@ PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集
 | 运行时、协议、用户文案 | `pnpm test:smoke` 验证产物、后端只导入标准库、前端无 CJK。后端可见文案由单测检查 | matrix |
 | Git 命令、端点、子进程 | 冒烟覆盖[两层只读验证](design/build.md#只读性的验证方式)和子进程调用点。新增路径接入 [runFullFlow](../test/smoke/helpers.js)，核对 trace 非空及 `.git` 快照 | matrix 点名两份只读测试并运行同一批文件 |
 | 前端、语言包、样式 | `pnpm size` 检查 JS 明文、JS gzip 和 CSS 明文总量。CSS gzip 仅输出统计，不影响退出码。`pnpm check:css` 检查层叠、变量、主题切换、hljs 配色引用、行号与 diff 规则 | build |
-| 多工作区 | `pnpm test` 验证编辑器与局部刷新，`pnpm test:smoke` 验证集合复用、跨根边界、监听降级、搜索预算与两层只读检查。交互与性能见[验收场景](design/workspaces.md#验收场景) | build、matrix |
+| 多工作区 | 按[多工作区验收](#多工作区验收)核对单测、冒烟与浏览器交互 | build、matrix，交互与性能在本地验证 |
 | CLI 入口 | `pnpm check:bin` 核对 HEAD 和 index 可执行位，构建前后入口不变 | build |
 | 旧 Node 提示 | 低于下限时退出码 1，stdout 为空，stderr 经管道收到提示且无语法错误 | matrix，Linux 和 Windows 的 Node 22.0.x 作业先运行 Node 20 |
 | 启动性能 | `pnpm bench:startup` 从启动到监听并打印 URL，预算 300ms，首次 HTTP 请求才取状态 | matrix |
@@ -32,6 +32,22 @@ PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集
 | Linux 配额 | `pnpm check:inotify` 压低系统 inotify 配额后验证降级。使用可免密 sudo 的隔离 Linux 环境，核对确实运行而非 SKIP | inotify-quota |
 | 官网与资产 | `pnpm site:build` 后[预览构建产物](design/site.md)。命中部署路径的 PR 要看到预览检查，fork 需维护者授权 | Vercel，独立于发布 |
 | 发布提交 | [发布流程](../RELEASING.md)在发布 SHA 上运行整份 CI，通过后再发布。若推送 SHA 不同，另按推送范围检查 | release.yml 的 gates |
+
+## 多工作区验收
+
+单工作区用例仍须通过。按[多工作区设计](design/workspaces.md)核对受影响的行为。
+
+| 自动化入口 | 覆盖范围 |
+|---|---|
+| `pnpm test` 的[前端单测](../test/unit/web/workspaces.test.tsx) | 同名根与干净工作区、双状态计数、相对路径、Quick Open、分屏改名、三种总览、同哈希缓存、历史请求竞态、局部搜索与恢复 |
+| 构建后运行 `pnpm test:smoke` 的[多工作区冒烟](../test/smoke/workspaces.test.js) | 无效路径逐项报告、根去重、集合复用与顺序、关联工作区与子模块、未知标识与跨根访问、搜索行数与字节份额、共享 SSE、独立降级与空闲退出 |
+| 同一轮冒烟的[只读验证](design/build.md#只读性的验证方式) | 对集合中的每个工作区运行完整流程，核对 [Git 调用](../test/smoke/readonly.test.js)和 [Git 目录快照](../test/smoke/readonly-git-dir.test.js) |
+
+**本地浏览器验收**使用两个同名临时工作区 A、B 和一个干净工作区。A 的 `src/index.ts` 同时有暂存和未暂存改动，另改一个文件，B 只改 `src/index.ts`。
+
+1. 核对工作区计数依次为 2、1、0，全局计 3。滚动全局总览，检查工作区标题吸顶、折叠和同名文件的来源。
+2. 分屏打开 A、B 的同名文件，确认内容各自正确。保留左侧 A 的文件，右侧打开全局总览。在 History 手选 B，滚动总览时分支仍属于 B，聚焦左侧文件后切到 A。
+3. 在 Files 展开 A 的 src 目录，临时移走 A，确认其标签仍在、工作区显示 `Unavailable`、全局总览提示不完整且 B 仍可读。恢复 A 后重试，确认已展开的目录和文件恢复。
 
 ## 发布产物约定
 
@@ -54,4 +70,5 @@ PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集
 
 - 首屏渲染 ≤ 1s。浏览器已运行，排除首次 npx 下载与解包。见[首屏实测](decisions/toolchain.md)。
 - 空闲时原生监听 CPU 接近零，轮询低于 1%。保持 SSE 连接采样 30s，见[监听实测](decisions/watch.md)。
+- 多工作区用本地构建和 2～5 个临时工作区，按[实测方法](decisions/workspaces.md#性能实测)记录启动耗时、首条历史可见时间和空闲 CPU。核对每页只有一条 SSE，Git 并发峰值符合[上限](design/git.md#git-调用封装)，连续修改首个工作区时只补取该工作区的状态。
 - 配色、截断、实际滚动和刷新延迟在浏览器里核对。可重复断言的行为放进 CI。

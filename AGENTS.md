@@ -25,7 +25,7 @@
 | 官网、品牌、`assets/`、`scripts/logo.mjs`、截图 | [官网与品牌](docs/design/site.md) |
 | 门禁、fixture、发布产物、真机验收、已知问题 | [门禁](docs/gates.md) |
 | fixture、测试仓库生成 | [测试数据](docs/fixtures.md) |
-| 多工作区、实例复用、活动工作区 | [多工作区审阅](docs/design/workspaces.md) |
+| 多工作区启动与实例复用、跨工作区聚合与隔离、活动工作区、局部刷新与恢复 | [多工作区审阅](docs/design/workspaces.md) |
 | 新增功能、产品范围、Non-goals、分发 | [spec](docs/spec.md) |
 | 重议既有做法、查询实测证据 | [决策索引](docs/decisions/README.md)中对应领域 |
 | 编辑 `docs/`、`AGENTS.md` 或 `CLAUDE.md` | [维护指南](docs/README.md) |
