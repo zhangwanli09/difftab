@@ -33,9 +33,17 @@ export function updateWorkspace(id: string, state: RepoState | null) {
 // Git 路径与对象名都不含 NUL，单工作区沿用原键。
 export const scoped = (id: string, value: string) => (id ? `${id}\0${value}` : value);
 export const local = (key: string) => key.slice(key.indexOf('\0') + 1);
-export const owner = (key: string) => key.substring(0, key.indexOf('\0'));
-export const workspaceName = (key: string) =>
-  workspaces.value.find((w) => w.id === owner(key))?.name;
+
+export function owner(key: string): string {
+  const separator = key.indexOf('\0');
+  return separator === -1 ? '' : key.slice(0, separator);
+}
+
+export function workspaceName(key: string) {
+  const id = owner(key);
+  return workspaces.value.find((workspace) => workspace.id === id)?.name;
+}
+
 export function scopeFile<T extends { path: string; oldPath?: string }>(id: string, file: T): T {
   return {
     ...file,
@@ -43,9 +51,13 @@ export function scopeFile<T extends { path: string; oldPath?: string }>(id: stri
     ...(file.oldPath ? { oldPath: scoped(id, file.oldPath) } : {}),
   };
 }
+
 export function workspaceUrl(url: string, id: string) {
-  return id ? `${url + (url.includes('?') ? '&' : '?')}workspace=${encodeURIComponent(id)}` : url;
+  if (!id) return url;
+  const separator = url.includes('?') ? '&' : '?';
+  return `${url}${separator}workspace=${encodeURIComponent(id)}`;
 }
+
 export function pathQuery(path: string) {
   const query = new URLSearchParams({ path: local(path) });
   const id = owner(path);

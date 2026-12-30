@@ -13,6 +13,13 @@ export interface LiveInstance {
   url: string;
 }
 
+function isInstanceInfo(value: unknown): value is InstanceInfo {
+  if (!value || typeof value !== 'object') return false;
+  if (!('pid' in value) || typeof value.pid !== 'number') return false;
+  if ('rootsDigest' in value) return typeof value.rootsDigest === 'string';
+  return 'repoRoot' in value && typeof value.repoRoot === 'string';
+}
+
 function requestInstance(entry: RegistryEntry, timeoutMs: number): Promise<InstanceInfo | null> {
   return new Promise((resolvePromise) => {
     const req = request(
@@ -47,17 +54,8 @@ function requestInstance(entry: RegistryEntry, timeoutMs: number): Promise<Insta
         });
         res.on('end', () => {
           try {
-            const parsed = JSON.parse(body) as Partial<InstanceInfo>;
-            if (
-              typeof parsed.pid !== 'number' ||
-              ('rootsDigest' in parsed
-                ? typeof parsed.rootsDigest !== 'string'
-                : !('repoRoot' in parsed) || typeof parsed.repoRoot !== 'string')
-            ) {
-              resolvePromise(null);
-              return;
-            }
-            resolvePromise(parsed as InstanceInfo);
+            const parsed: unknown = JSON.parse(body);
+            resolvePromise(isInstanceInfo(parsed) ? parsed : null);
           } catch {
             resolvePromise(null);
           }

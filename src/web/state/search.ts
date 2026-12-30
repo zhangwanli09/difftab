@@ -79,34 +79,21 @@ export async function runSearch(changed?: Set<string>): Promise<void> {
     let payload: SearchPayload;
     const list = workspaces.value;
     if (list.length) {
-      const ids = list.filter((w) => lastQuery !== url || !changed || changed.has(w.id));
+      const ids = list.map(({ id }) => id);
+      const requested = lastQuery === url && changed ? ids.filter((id) => changed.has(id)) : ids;
       const pages = await Promise.allSettled(
-        ids.map((w) => getJson<SearchPayload>(workspaceUrl(url, w.id))),
+        requested.map((id) => getJson<SearchPayload>(workspaceUrl(url, id))),
       );
       if (!tickets.isCurrent(ticket)) return;
-      if (pages.length === list.length && pages.every((p) => p.status === 'rejected')) {
-        const first = pages[0];
-        if (first?.status === 'rejected') {
-          lastQuery = '';
-          throw first.reason;
-        }
+      if (pages.length === ids.length && pages.every((page) => page.status === 'rejected')) {
+        lastQuery = '';
+        throw pages[0]?.reason;
       }
       lastQuery = url;
-      ids.forEach(({ id }, i) => {
-        const page = pages[i];
-        if (page?.status === 'fulfilled') {
-          results.set(id, {
-            ...page.value,
-            files: page.value.files.map((file) => scopeFile(id, file)),
-          });
-        } else results.delete(id);
-      });
-      failedSearches.value = list.filter((w) => !results.has(w.id)).map((w) => w.id);
-      payload = {
-        files: list.flatMap((w) => results.get(w.id)?.files ?? []),
-        truncated: list.some((w) => results.get(w.id)?.truncated),
-      };
-    } else payload = await getJson<SearchPayload>(url);
+      payload = mergeWorkspaceResults(ids, requested, pages);
+    } else {
+      payload = await getJson<SearchPayload>(url);
+    }
     if (!tickets.isCurrent(ticket)) return;
     const body = JSON.stringify(payload);
     if (body !== lastBody || searchResult.value === null) {
@@ -122,6 +109,29 @@ export async function runSearch(changed?: Set<string>): Promise<void> {
     if (tickets.isCurrent(ticket)) searching.value = false;
     tickets.release(ticket);
   }
+}
+
+function mergeWorkspaceResults(
+  ids: string[],
+  requested: string[],
+  pages: PromiseSettledResult<SearchPayload>[],
+): SearchPayload {
+  for (const [index, id] of requested.entries()) {
+    const page = pages[index];
+    if (page?.status !== 'fulfilled') {
+      results.delete(id);
+      continue;
+    }
+    results.set(id, {
+      ...page.value,
+      files: page.value.files.map((file) => scopeFile(id, file)),
+    });
+  }
+  failedSearches.value = ids.filter((id) => !results.has(id));
+  return {
+    files: ids.flatMap((id) => results.get(id)?.files ?? []),
+    truncated: ids.some((id) => results.get(id)?.truncated),
+  };
 }
 
 const refreshOnce = singleFlight(() => {

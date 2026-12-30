@@ -16,21 +16,21 @@ export async function loadFileList(): Promise<void> {
   fileListError.value = null;
   try {
     const failed: string[] = [];
-    const paths = workspaces.value.length
-      ? (
-          await Promise.all(
-            workspaces.value.map(async ({ id }) => {
-              try {
-                const list = await getJson<FileList>(workspaceUrl('/api/files', id));
-                return list.paths.map((path) => scoped(id, path));
-              } catch {
-                failed.push(id);
-                return [];
-              }
-            }),
-          )
-        ).flat()
-      : (await getJson<FileList>('/api/files')).paths;
+    let paths: string[];
+    if (workspaces.value.length) {
+      const lists = workspaces.value.map(async ({ id }) => {
+        try {
+          const list = await getJson<FileList>(workspaceUrl('/api/files', id));
+          return list.paths.map((path) => scoped(id, path));
+        } catch {
+          failed.push(id);
+          return [];
+        }
+      });
+      paths = (await Promise.all(lists)).flat();
+    } else {
+      paths = (await getJson<FileList>('/api/files')).paths;
+    }
     if (!tickets.isCurrent(ticket)) return;
     missingLists.value = failed;
     fileList.value = paths;
