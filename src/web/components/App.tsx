@@ -17,9 +17,10 @@ import { quickOpenVisible } from '../state/quick-open';
 import { ensureSearchFresh } from '../state/search';
 import { handleGlobalKey, SHORTCUTS, type Shortcut, withShortcut } from '../state/shortcuts';
 import { dragStyle, sidebarStyle } from '../state/sidebar';
-import { activeTab, loadError, repoState } from '../state/store';
+import { activeTab, loadError } from '../state/store';
 import { PRODUCT_NAME } from '../state/title';
 import { collapseAll, loadDir, ROOT, refreshTree, treeCache } from '../state/tree';
+import { activeState, activeWorkspace, workspaces } from '../state/workspaces';
 import { BranchStatus } from './BranchStatus';
 import { EditorGroupView } from './EditorGroup';
 import { EditorSplitSash } from './EditorSplitSash';
@@ -93,7 +94,8 @@ function SideBarTabRow() {
 }
 
 export function App() {
-  const state = repoState.value;
+  const state = activeState.value;
+  const list = workspaces.value;
   const error = disconnected.value ? DISCONNECTED_NOTICE : loadError.value;
   const tab = activeTab.value;
   const editorGroups = groups.value;
@@ -101,7 +103,7 @@ export function App() {
   useEffect(() => {
     if (tab === 'search') ensureSearchFresh();
     if (tab !== 'files') return;
-    if (!treeCache.value.has(ROOT)) void loadDir(ROOT);
+    if (!workspaces.value.length && !treeCache.value.has(ROOT)) void loadDir(ROOT);
     refreshTree();
   }, [tab]);
 
@@ -119,7 +121,12 @@ export function App() {
       >
         <header class="flex h-9 shrink-0 items-center gap-2 border-b border-panel-border bg-title-bar-background px-3 text-sm font-medium">
           <Icon icon={DifftabMark} class="shrink-0" />
-          <span class="min-w-0 flex-1 truncate">{state?.repoName || PRODUCT_NAME}</span>
+          <span
+            class="min-w-0 flex-1 truncate"
+            title={list.length ? list.map((w) => w.name).join('\n') : undefined}
+          >
+            {list.length ? `${list.length} Workspaces` : state?.repoName || PRODUCT_NAME}
+          </span>
           <IconButton
             icon={FileSearch}
             label={SHORTCUTS.goToFile.label}
@@ -152,7 +159,7 @@ export function App() {
 
         {state !== null && (
           <footer class="flex shrink-0 items-baseline gap-2 border-t border-panel-border px-3 py-1">
-            <BranchStatus branch={state.branch} />
+            <BranchStatus key={activeWorkspace.value} branch={state.branch} />
             <WatchBadge watch={state.watch} />
           </footer>
         )}

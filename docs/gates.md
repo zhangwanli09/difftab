@@ -23,6 +23,7 @@ PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集
 | 运行时、协议、用户文案 | `pnpm test:smoke` 验证产物、后端只导入标准库、前端无 CJK。后端可见文案由单测检查 | matrix |
 | Git 命令、端点、子进程 | 冒烟覆盖[两层只读验证](design/build.md#只读性的验证方式)和子进程调用点。新增路径接入 [runFullFlow](../test/smoke/helpers.js)，核对 trace 非空及 `.git` 快照 | matrix 点名两份只读测试并运行同一批文件 |
 | 前端、语言包、样式 | `pnpm size` 检查 JS 明文、JS gzip 和 CSS 明文总量。CSS gzip 仅输出统计，不影响退出码。`pnpm check:css` 检查层叠、变量、主题切换、hljs 配色引用、行号与 diff 规则 | build |
+| 多工作区 | `pnpm test` 验证编辑器与局部刷新，`pnpm test:smoke` 验证集合复用、跨根边界、监听降级、搜索预算与两层只读检查。交互与性能见[验收场景](design/workspaces.md#验收场景) | build、matrix |
 | CLI 入口 | `pnpm check:bin` 核对 HEAD 和 index 可执行位，构建前后入口不变 | build |
 | 旧 Node 提示 | 低于下限时退出码 1，stdout 为空，stderr 经管道收到提示且无语法错误 | matrix，Linux 和 Windows 的 Node 22.0.x 作业先运行 Node 20 |
 | 启动性能 | `pnpm bench:startup` 从启动到监听并打印 URL，预算 300ms，首次 HTTP 请求才取状态 | matrix |

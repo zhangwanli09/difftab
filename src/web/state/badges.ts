@@ -1,7 +1,7 @@
 import { computed } from '@preact/signals';
 import type { RefEntry } from '../../server/shared/protocol';
 import { type BranchKind, findUpstream, graphRefs } from './refs';
-import { repoState } from './store';
+import { activeState } from './workspaces';
 
 export type RefBadge =
   | { role: 'head'; kind: 'local'; name: string }
@@ -34,11 +34,11 @@ export function refBadges(
 }
 
 const headBranch = computed(() => {
-  const branch = repoState.value?.branch;
+  const branch = activeState.value?.branch;
   return branch === undefined || branch.detached ? '' : branch.head;
 });
-const headOid = computed(() => repoState.value?.branch.oid ?? '');
-const upstreamName = computed(() => repoState.value?.branch.upstream?.name ?? '');
+const headOid = computed(() => activeState.value?.branch.oid ?? '');
+const upstreamName = computed(() => activeState.value?.branch.upstream?.name ?? '');
 
 const upstreamTarget = computed(() => {
   const refs = graphRefs.value;

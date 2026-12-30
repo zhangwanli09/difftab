@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import type { RefEntry, RefList, RepoState } from '../../server/shared/protocol';
 import { getJson, latestWins, toMessage } from './http';
+import { activeWorkspace, workspaceUrl } from './workspaces';
 
 export const refList = signal<RefEntry[] | null>(null);
 export const refsError = signal<string | null>(null);
@@ -11,7 +12,7 @@ export async function loadRefs(): Promise<void> {
   const ticket = tickets.claim();
   refsError.value = null;
   try {
-    const { refs } = await getJson<RefList>('/api/refs');
+    const { refs } = await getJson<RefList>(workspaceUrl('/api/refs', activeWorkspace.value));
     if (!tickets.isCurrent(ticket)) return;
     refList.value = refs;
   } catch (cause) {
@@ -70,7 +71,7 @@ export async function ensureGraphRefs(state: RepoState | null): Promise<void> {
   fetchedFor = key;
   const ticket = graphTickets.claim();
   try {
-    const { refs } = await getJson<RefList>('/api/refs');
+    const { refs } = await getJson<RefList>(workspaceUrl('/api/refs', activeWorkspace.value));
     if (!graphTickets.isCurrent(ticket)) return;
     graphRefs.value = refs;
     arrivedFor = key;
@@ -89,6 +90,10 @@ export function invalidateGraphRefs(): void {
 }
 
 export function resetGraphRefs(): void {
+  tickets.invalidate('');
+  graphTickets.invalidate('');
+  refList.value = null;
+  refsError.value = null;
   invalidateGraphRefs();
   graphRefs.value = null;
 }

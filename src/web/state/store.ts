@@ -1,4 +1,4 @@
-import { batch, computed, type ReadonlySignal, type Signal, signal } from '@preact/signals';
+import { batch, computed, type Signal, signal } from '@preact/signals';
 import {
   type CommitFileEntry,
   type CommitSummary,
@@ -14,6 +14,7 @@ import {
   isUntracked,
   type RepoState,
   type StatusCode,
+  type WorkspaceList,
 } from '../../server/shared/protocol';
 import { type LineMark, marksOf } from '../diff/marks';
 import { parsePatch } from '../diff/parse';
@@ -47,14 +48,30 @@ import {
   visibleEditors,
 } from './editors';
 import { ensureCommitDetail, ensureHistory } from './history';
-import { getJson, latestWins, toMessage } from './http';
+import { DisconnectedError, getJson, latestWins, toMessage } from './http';
 import { removeFrom, setIn } from './immutable';
 import { refreshSearch } from './search';
 import { historyCollapsed } from './sidebar';
 import { readStorage, writeStorage } from './storage';
 import { ancestorDirs, refreshTree } from './tree';
+import {
+  activeState,
+  activeWorkspace,
+  allFiles,
+  local,
+  owner,
+  pathQuery,
+  repoState,
+  scoped,
+  scopeFile,
+  stateFor,
+  states,
+  updateWorkspace,
+  workspaces,
+  workspaceUrl,
+} from './workspaces';
 
-export const repoState = signal<RepoState | null>(null);
+export { repoState };
 
 export const loadError = signal<string | null>(null);
 
@@ -168,13 +185,13 @@ interface PatchTarget {
 }
 
 function renameOf(target: PatchTarget): RenameInfo | null {
-  return target.oldPath === undefined ? null : { oldPath: target.oldPath };
+  return target.oldPath === undefined ? null : { oldPath: local(target.oldPath) };
 }
 
 function patchQueryOf({ path, oldPath, sha }: PatchTarget): URLSearchParams {
-  const query = new URLSearchParams({ path });
-  if (oldPath) query.set('oldPath', oldPath);
-  if (sha !== undefined) query.set('sha', sha);
+  const query = pathQuery(path);
+  if (oldPath) query.set('oldPath', local(oldPath));
+  if (sha !== undefined) query.set('sha', local(sha));
   return query;
 }
 
@@ -249,7 +266,7 @@ export const codeByPath = computed(() => {
     const current = codes.get(path);
     if (current === undefined || CODE_RANK[code] < CODE_RANK[current]) codes.set(path, code);
   };
-  for (const file of repoState.value?.files ?? []) {
+  for (const file of allFiles.value) {
     const code = codeOf(file);
     if (code === null) continue;
     claim(file.path, code);
@@ -315,17 +332,35 @@ export function changesFilesOf(files: readonly FileEntry[]): FileEntry[] {
 
 const stateTickets = latestWins();
 
-export async function loadState(): Promise<boolean> {
-  const ticket = stateTickets.claim();
+export async function loadState(id = ''): Promise<boolean> {
+  if (!id && workspaces.value.length) {
+    const results = await Promise.all(workspaces.value.map((w) => loadState(w.id)));
+    return results.some(Boolean);
+  }
+  const ticket = stateTickets.claim(id);
   try {
-    const state = await getJson<RepoState>('/api/state');
-    if (!stateTickets.isCurrent(ticket)) return false;
+    const state = await getJson<RepoState | WorkspaceList>(workspaceUrl('/api/state', id));
+    if (!stateTickets.isCurrent(ticket, id)) return false;
+    if ('workspaces' in state) {
+      batch(() => {
+        workspaces.value = state.workspaces;
+        activeWorkspace.value = state.workspaces[0]?.id ?? '';
+        loadError.value = null;
+      });
+      await Promise.all(state.workspaces.map((w) => loadState(w.id)));
+      return true;
+    }
+    if (id) {
+      updateWorkspace(id, { ...state, files: state.files.map((file) => scopeFile(id, file)) });
+      return true;
+    }
     repoState.value = state;
     loadError.value = null;
     return true;
   } catch (cause) {
-    if (!stateTickets.isCurrent(ticket)) return false;
-    loadError.value = toMessage(cause);
+    if (!stateTickets.isCurrent(ticket, id)) return false;
+    if (!id) loadError.value = toMessage(cause);
+    else if (!(cause instanceof DisconnectedError)) updateWorkspace(id, null);
     return false;
   }
 }
@@ -347,7 +382,12 @@ function forget(editor: Editor | null): void {
       forgetCommitChanges(editor.sha);
       return;
     case 'changes':
-      changeSegments.forgetWhere(() => true);
+      changeSegments.forgetWhere(
+        (path) =>
+          (!editor.path || owner(path) === owner(editor.path)) &&
+          !isOpenAnywhere(editorKey('changes')) &&
+          !isOpenAnywhere(editorKey('changes', scoped(owner(path), ''))),
+      );
       return;
   }
 }
@@ -385,19 +425,27 @@ export function selectFile(entry: FileEntry): void {
   void loadDiff(entry);
 }
 
-export async function refresh(): Promise<void> {
-  if (activeTab.value === 'files') refreshTree();
-  const search = refreshSearch(activeTab.value === 'search');
+export async function refresh(id = ''): Promise<void> {
+  if (!id && workspaces.value.length) {
+    await Promise.all(workspaces.value.map((w) => refresh(w.id)));
+    return;
+  }
+  if (id && !workspaces.value.some((w) => w.id === id)) return;
+
+  if (activeTab.value === 'files') refreshTree(id);
+  const search = refreshSearch(activeTab.value === 'search', id);
   const fetchedFiles = new Set<string>();
   for (const editor of visibleEditors.value) {
-    if (editor.kind !== 'file') continue;
+    if (editor.kind !== 'file' || owner(editor.path) !== id) continue;
     fetchedFiles.add(editor.path);
     void loadFile(editor.path);
   }
 
-  if (!(await loadState())) return;
-  const history = historyVisible.value ? ensureHistory(repoState.value) : null;
-  const files = repoState.value?.files ?? [];
+  if (!(await loadState(id))) return;
+  const before = id ? new Set(visibleEditors.value.map(keyOf)) : null;
+  const history =
+    activeWorkspace.value === id && historyVisible.value ? ensureHistory(activeState.value) : null;
+  const files = stateFor(id)?.files ?? [];
   const byPath = new Map(files.map((file) => [file.path, file]));
   const byOldPath = new Map(
     files.flatMap((file) => (file.oldPath === undefined ? [] : [[file.oldPath, file] as const])),
@@ -406,7 +454,7 @@ export async function refresh(): Promise<void> {
     const dropped: Editor[] = [];
     for (const group of groups.value) {
       for (const editor of group.editors.value) {
-        if (editor.kind !== 'diff') continue;
+        if (editor.kind !== 'diff' || owner(editor.path) !== id) continue;
         const entry = byPath.get(editor.path) ?? byOldPath.get(editor.path);
         if (entry === undefined) {
           removeEditor(keyOf(editor), group);
@@ -418,15 +466,16 @@ export async function refresh(): Promise<void> {
       }
     }
     for (const editor of dropped) forget(editor);
-    if (isOpenAnywhere(editorKey('changes')))
-      changeSegments.forgetWhere((path) => !byPath.has(path));
+    changeSegments.forgetWhere((path) => owner(path) === id && !byPath.has(path));
   });
 
-  const fetches = visibleEditors.value.map((editor) =>
-    editor.kind === 'file' && fetchedFiles.has(editor.path)
-      ? loadFileMarks(editor.path)
-      : refetch(editor),
-  );
+  const fetches = visibleEditors.value
+    .filter((editor) => owner(editor.path) === id || (before && !before.has(keyOf(editor))))
+    .map((editor) =>
+      editor.kind === 'file' && fetchedFiles.has(editor.path)
+        ? loadFileMarks(editor.path)
+        : refetch(editor),
+    );
   await Promise.all([history, ...fetches, search]);
 }
 
@@ -451,8 +500,7 @@ function refetch(editor: Editor): Promise<void> {
   return entry === undefined ? Promise.resolve() : loadDiff(entry);
 }
 
-const entryOf = (editor: Editor): FileEntry | undefined =>
-  repoState.value?.files.find((file) => file.path === editor.path);
+const entryOf = (editor: Editor): FileEntry | undefined => entryByPath.value.get(editor.path);
 
 export function closeEditor(key: EditorKey, group = activeGroup.value): void {
   const before = group.active.value;
@@ -488,7 +536,7 @@ function refetchAfterMove(from: EditorGroup, move: () => Editor | null): void {
 export const activeTab = signal<'changes' | 'files' | 'search'>('changes');
 
 export const historyVisible = computed(
-  () => activeTab.value === 'changes' && !historyCollapsed.value && repoState.value !== null,
+  () => activeTab.value === 'changes' && !historyCollapsed.value && activeState.value !== null,
 );
 
 export type FileRequestState =
@@ -506,11 +554,15 @@ export function loadFile(path: string): Promise<void> {
     () => {
       if (fileStates.value.get(path)?.status !== 'ready')
         fileCache.set(path, { status: 'loading' });
-      const query = new URLSearchParams({ path });
+      const query = pathQuery(path);
       return getJson<FilePayload>(`/api/file?${query}`);
     },
     (payload) => fileCache.set(path, { status: 'ready', payload }),
-    (cause) => fileCache.set(path, { status: 'error', message: toMessage(cause) }),
+    (cause) => {
+      if (cause instanceof DisconnectedError && fileStates.value.get(path)?.status === 'ready')
+        return;
+      fileCache.set(path, { status: 'error', message: toMessage(cause) });
+    },
   );
 }
 
@@ -609,7 +661,7 @@ interface SegmentStore {
   forgetWhere(owned: (key: string) => boolean): void;
 }
 
-function segmentStore(generation?: ReadonlySignal<number>): SegmentStore {
+function segmentStore(generation?: (key: string) => number): SegmentStore {
   const cache = pathCache<DiffRequestState>();
   const contexts = signal<ReadonlyMap<string, DiffContext>>(new Map());
   const requestedAt = new Map<string, number>();
@@ -620,14 +672,14 @@ function segmentStore(generation?: ReadonlySignal<number>): SegmentStore {
   const outdated = (key: string): boolean =>
     generation !== undefined &&
     inFlightRequest(cache.states.value.get(key)) === null &&
-    requestedAt.get(key) !== generation.value;
+    requestedAt.get(key) !== generation(key);
   function ensure(key: string, target: PatchTarget): void {
     const wanted: PatchRequest = {
       ignoreWhitespace: ignoreWhitespace.value,
       fullContext: contextOf(key) === 'full',
     };
     if (!needsFetch(cache.states.value.get(key), wanted) && !outdated(key)) return;
-    if (generation !== undefined) requestedAt.set(key, generation.value);
+    if (generation !== undefined) requestedAt.set(key, generation(key));
     void loadPatch(cache, key, target, wanted, () => setContext(key, 'unavailable'));
   }
   return {
@@ -685,16 +737,22 @@ const stateGeneration = computed(() => {
   return ++stateSeq;
 });
 
-const changeSegments = segmentStore(stateGeneration);
+const versions = new WeakMap<RepoState, number>();
+const changeSegments = segmentStore((key) => {
+  const id = owner(key);
+  if (!id) return stateGeneration.value;
+  const state = states.value.get(id);
+  if (!state) return 0;
+  if (!versions.has(state)) versions.set(state, ++stateSeq);
+  return versions.get(state) ?? 0;
+});
 
 export const changesStates = changeSegments.states;
 export const changesContexts = changeSegments.contexts;
 export const changesContextOf = changeSegments.contextOf;
 export const changesOutdated = changeSegments.outdated;
 
-const entryByPath = computed(
-  () => new Map((repoState.value?.files ?? []).map((file) => [file.path, file])),
-);
+const entryByPath = computed(() => new Map(allFiles.value.map((file) => [file.path, file])));
 
 export const changesEntryOf = (path: string): FileEntry | undefined => entryByPath.value.get(path);
 
@@ -708,8 +766,8 @@ export function expandChangesContext(path: string): void {
   if (entry !== undefined) changeSegments.expand(path, entry);
 }
 
-export function openChanges(): void {
-  forget(openChangesEditor());
+export function openChanges(id = ''): void {
+  forget(openChangesEditor(false, scoped(id, '')));
 }
 
 export function toggleIgnoreWhitespace(): void {

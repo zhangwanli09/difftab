@@ -2,6 +2,7 @@ import { signal } from '@preact/signals';
 import type { SearchPayload } from '../../server/shared/protocol';
 import { getJson, latestWins, singleFlight, toMessage } from './http';
 import { toggleIn } from './immutable';
+import { scopeFile, workspaces, workspaceUrl } from './workspaces';
 
 export const searchQuery = signal('');
 export const matchCase = signal(false);
@@ -49,11 +50,20 @@ export function toggleWholeWord(): void {
   void runSearch();
 }
 
-export async function runSearch(): Promise<void> {
+const results = new Map<string, SearchPayload>();
+const dirty = new Set<string>();
+let lastQuery = '';
+export const failedSearches = signal<string[]>([]);
+
+export async function runSearch(changed?: Set<string>): Promise<void> {
   clearTimeout(timer);
   const ticket = tickets.claim();
   const query = searchQuery.value;
   if (query === '') {
+    failedSearches.value = [];
+    results.clear();
+    lastQuery = '';
+    dirty.clear();
     searchResult.value = null;
     searchError.value = null;
     searching.value = false;
@@ -65,7 +75,25 @@ export async function runSearch(): Promise<void> {
     const params = new URLSearchParams({ q: query });
     if (matchCase.value) params.set('case', '1');
     if (wholeWord.value) params.set('word', '1');
-    const payload = await getJson<SearchPayload>(`/api/search?${params}`);
+    const url = `/api/search?${params}`;
+    let payload: SearchPayload;
+    const list = workspaces.value;
+    if (list.length) {
+      const ids = list.map(({ id }) => id);
+      const requested = lastQuery === url && changed ? ids.filter((id) => changed.has(id)) : ids;
+      const pages = await Promise.allSettled(
+        requested.map((id) => getJson<SearchPayload>(workspaceUrl(url, id))),
+      );
+      if (!tickets.isCurrent(ticket)) return;
+      if (pages.length === ids.length && pages.every((page) => page.status === 'rejected')) {
+        lastQuery = '';
+        throw pages[0]?.reason;
+      }
+      lastQuery = url;
+      payload = mergeWorkspaceResults(ids, requested, pages);
+    } else {
+      payload = await getJson<SearchPayload>(url);
+    }
     if (!tickets.isCurrent(ticket)) return;
     const body = JSON.stringify(payload);
     if (body !== lastBody || searchResult.value === null) {
@@ -83,12 +111,40 @@ export async function runSearch(): Promise<void> {
   }
 }
 
-const refreshOnce = singleFlight(runSearch);
+function mergeWorkspaceResults(
+  ids: string[],
+  requested: string[],
+  pages: PromiseSettledResult<SearchPayload>[],
+): SearchPayload {
+  for (const [index, id] of requested.entries()) {
+    const page = pages[index];
+    if (page?.status !== 'fulfilled') {
+      results.delete(id);
+      continue;
+    }
+    results.set(id, {
+      ...page.value,
+      files: page.value.files.map((file) => scopeFile(id, file)),
+    });
+  }
+  failedSearches.value = ids.filter((id) => !results.has(id));
+  return {
+    files: ids.flatMap((id) => results.get(id)?.files ?? []),
+    truncated: ids.some((id) => results.get(id)?.truncated),
+  };
+}
+
+const refreshOnce = singleFlight(() => {
+  const changed = new Set(dirty);
+  dirty.clear();
+  return runSearch(changed);
+});
 
 let stale = false;
 
-export function refreshSearch(visible: boolean): Promise<void> {
+export function refreshSearch(visible: boolean, id = ''): Promise<void> {
   if (searchQuery.value === '') return Promise.resolve();
+  dirty.add(id);
   if (!visible) {
     stale = true;
     return Promise.resolve();
@@ -108,6 +164,10 @@ export function resetSearch(): void {
   tickets.claim();
   stale = false;
   lastBody = '';
+  lastQuery = '';
+  results.clear();
+  dirty.clear();
+  failedSearches.value = [];
   searchQuery.value = '';
   matchCase.value = false;
   wholeWord.value = false;

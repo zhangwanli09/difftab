@@ -3,6 +3,7 @@ import type { RepoState } from '../../../src/server/shared/protocol';
 import { disconnected } from '../../../src/web/state/connection';
 import { connectEvents, MAX_RETRIES, RECONNECT_MS, STALE_MS } from '../../../src/web/state/events';
 import { loadError, repoState } from '../../../src/web/state/store';
+import { activeWorkspace, states, workspaces } from '../../../src/web/state/workspaces';
 import { hideHistory, resetEditors } from './helpers';
 
 beforeEach(hideHistory);
@@ -36,8 +37,9 @@ class FakeEventSource {
     this.readyState = CLOSED;
   }
 
-  emit(name: string) {
-    for (const fn of this.listeners.get(name) ?? []) fn(new Event(name));
+  emit(name: string, data?: string) {
+    for (const fn of this.listeners.get(name) ?? [])
+      fn(data ? new MessageEvent(name, { data }) : new Event(name));
   }
 
   die() {
@@ -96,6 +98,30 @@ describe('connectEvents', () => {
 
     expect(sources).toHaveLength(1);
     expect(latest().url).toBe('/api/events');
+  });
+
+  test('一条连接按工作区刷新，重连补取全部状态并保留手选工作区', async ({ onTestFinished }) => {
+    const calls = stubFetch();
+    workspaces.value = [
+      { id: 'a', name: 'a' },
+      { id: 'b', name: 'b' },
+    ];
+    activeWorkspace.value = 'b';
+    onTestFinished(() => {
+      workspaces.value = [];
+      states.value = new Map();
+      activeWorkspace.value = '';
+    });
+    connect();
+    latest().emit('change', JSON.stringify({ workspace: 'a' }));
+    await vi.waitFor(() => expect(states.value.size).toBe(1));
+    expect(calls).toEqual(['/api/state?workspace=a']);
+    latest().emit('error');
+    latest().emit('open');
+    await vi.waitFor(() => expect(states.value.size).toBe(2));
+    expect(calls.slice(1)).toEqual(['/api/state?workspace=a', '/api/state?workspace=b']);
+    expect(activeWorkspace.value).toBe('b');
+    expect(sources).toHaveLength(1);
   });
 
   test('收到 change 就重取一次状态', async () => {

@@ -25,6 +25,7 @@ import {
   type RenameInfo,
   wordWrap,
 } from '../state/store';
+import { local, owner } from '../state/workspaces';
 import { useGroup } from './group-context';
 import { Icon } from './Icon';
 import { ImageDiff } from './ImageView';
@@ -53,7 +54,7 @@ function Patch({
   onExpand: () => void;
 }) {
   const blocks = useMemo(
-    () => prepareDiff(path, patch, { ignoreWhitespace, full }),
+    () => prepareDiff(local(path), patch, { ignoreWhitespace, full }),
     [path, patch, ignoreWhitespace, full],
   );
   const digits = useMemo(() => maxDigits(blocks), [blocks]);
@@ -460,7 +461,7 @@ function Payload({
     />
   );
   const preview = diffPreviewOf(payload)?.shown;
-  if (preview !== undefined) return <ImageDiff sides={preview} sha={sha} />;
+  if (preview !== undefined) return <ImageDiff id={owner(path)} sides={preview} sha={sha} />;
   switch (payload.kind) {
     case 'text':
       return patch(payload.patch, payload.full);
@@ -469,7 +470,7 @@ function Payload({
     case 'binary':
       return <Notice>Binary file — contents are not compared.</Notice>;
     case 'image':
-      return <ImageDiff sides={payload} sha={sha} />;
+      return <ImageDiff id={owner(path)} sides={payload} sha={sha} />;
     case 'too-large':
       return <Notice>{tooLargeNotice(payload, 'diff')}</Notice>;
   }

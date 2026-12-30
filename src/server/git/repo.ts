@@ -1,4 +1,5 @@
-import { basename, isAbsolute, resolve } from 'node:path';
+import { access, realpath } from 'node:fs/promises';
+import { basename, isAbsolute, join, resolve, sep } from 'node:path';
 import { GitError, runGit } from './run.ts';
 
 const MIN_GIT = { major: 2, minor: 11 };
@@ -80,9 +81,9 @@ export async function locateRepo(cwd: string): Promise<RepoInfo> {
   }
 
   const lines = located.stdout.split('\n');
-  const root = lines[0]?.trim();
-  const gitDir = lines[1]?.trim();
-  const commonDir = lines[2]?.trim();
+  const root = lines[0];
+  const gitDir = lines[1];
+  const commonDir = lines[2];
   if (!root || !gitDir || !commonDir) {
     throw new PreflightError('not-a-repo', 'this directory is not inside a git repository.');
   }
@@ -93,6 +94,25 @@ export async function locateRepo(cwd: string): Promise<RepoInfo> {
     commonDir: resolve(cwd, commonDir),
     gitVersion: parsed,
   };
+}
+
+export async function checkWorkspace(repo: RepoInfo): Promise<void> {
+  const root = await realpath(repo.root);
+  if (root !== repo.root) throw new Error('Workspace moved');
+  await access(join(root, '.git'));
+  await access(join(repo.gitDir, 'HEAD'));
+}
+
+export function workspaceNames(repos: RepoInfo[]): string[] {
+  const parts = repos.map((r) => r.root.split(sep));
+  return parts.map((path, i) => {
+    for (let depth = 1; depth <= path.length; depth++) {
+      const name = path.slice(-depth).join('/');
+      if (!parts.some((other, j) => i !== j && other.slice(-depth).join('/') === name))
+        return name || '/';
+    }
+    return path.join('/');
+  });
 }
 
 export function repoNameOf(repo: RepoInfo): string {

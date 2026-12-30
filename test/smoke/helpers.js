@@ -222,10 +222,20 @@ export function parseTrace(log) {
   return commands;
 }
 
-export async function runFullFlow(cwd, { env } = {}) {
-  const server = await startDifftab({ cwd, ...(env ? { env } : {}) });
+export async function runFullFlow(cwd, { env, roots, workspace } = {}) {
+  const server = await startDifftab({
+    cwd,
+    ...(env ? { env } : {}),
+    ...(roots ? { args: [BIN, '--no-open', ...roots] } : {}),
+  });
+  const get = (path) =>
+    authedGet(
+      server.port,
+      server.token,
+      workspace ? `${path + (path.includes('?') ? '&' : '?')}workspace=${workspace}` : path,
+    );
   try {
-    const state = await authedGet(server.port, server.token, '/api/state');
+    const state = await get('/api/state');
     const files = JSON.parse(state.body).files ?? [];
     const diffs = [];
     const diffByPath = new Map();
@@ -233,40 +243,38 @@ export async function runFullFlow(cwd, { env } = {}) {
     for (const file of files) {
       const query = new URLSearchParams({ path: file.path });
       if (file.oldPath) query.set('oldPath', file.oldPath);
-      const diff = await authedGet(server.port, server.token, `/api/diff?${query}`);
+      const diff = await get(`/api/diff?${query}`);
       diffs.push(diff);
       diffByPath.set(file.path, diff);
-      diffs.push(
-        await authedGet(server.port, server.token, `/api/diff?${withPatchOptions(query)}`),
-      );
+      diffs.push(await get(`/api/diff?${withPatchOptions(query)}`));
       const payload = diff.status === 200 ? JSON.parse(diff.body) : null;
       if (payload?.kind === 'image') {
         for (const side of ['old', 'new']) {
           if (!payload[side]) continue;
           const blobQuery = new URLSearchParams({ path: payload[side].path, side });
-          blobs.push(await authedGet(server.port, server.token, `/api/blob?${blobQuery}`));
+          blobs.push(await get(`/api/blob?${blobQuery}`));
         }
       }
     }
 
-    const root = await authedGet(server.port, server.token, '/api/tree');
+    const root = await get('/api/tree');
     const trees = [root];
     const fileReads = [];
     for (const entry of JSON.parse(root.body).entries ?? []) {
       const query = new URLSearchParams({ path: entry.path });
       if (entry.kind === 'directory') {
-        trees.push(await authedGet(server.port, server.token, `/api/tree?${query}`));
+        trees.push(await get(`/api/tree?${query}`));
       } else {
-        fileReads.push(await authedGet(server.port, server.token, `/api/file?${query}`));
+        fileReads.push(await get(`/api/file?${query}`));
       }
     }
 
-    const commitPages = [await authedGet(server.port, server.token, '/api/commits')];
+    const commitPages = [await get('/api/commits')];
     const firstPage = commitPages[0].status === 200 ? JSON.parse(commitPages[0].body) : null;
     const commitList = [...(firstPage?.commits ?? [])];
     if (firstPage?.hasMore) {
       const query = new URLSearchParams({ head: firstPage.head, skip: String(commitList.length) });
-      const second = await authedGet(server.port, server.token, `/api/commits?${query}`);
+      const second = await get(`/api/commits?${query}`);
       commitPages.push(second);
       if (second.status === 200) commitList.push(...JSON.parse(second.body).commits);
     }
@@ -275,21 +283,15 @@ export async function runFullFlow(cwd, { env } = {}) {
     const sample =
       commitList.length > 20 ? [...commitList.slice(0, 10), ...commitList.slice(-10)] : commitList;
     for (const summary of sample) {
-      const detail = await authedGet(
-        server.port,
-        server.token,
-        `/api/commit?${new URLSearchParams({ sha: summary.sha })}`,
-      );
+      const detail = await get(`/api/commit?${new URLSearchParams({ sha: summary.sha })}`);
       commits.push(detail);
       if (detail.status !== 200) continue;
       for (const file of JSON.parse(detail.body).files) {
         const query = new URLSearchParams({ sha: summary.sha, path: file.path });
         if (file.oldPath) query.set('oldPath', file.oldPath);
-        const diff = await authedGet(server.port, server.token, `/api/commit-diff?${query}`);
+        const diff = await get(`/api/commit-diff?${query}`);
         commitDiffs.push(diff);
-        commitDiffs.push(
-          await authedGet(server.port, server.token, `/api/commit-diff?${withPatchOptions(query)}`),
-        );
+        commitDiffs.push(await get(`/api/commit-diff?${withPatchOptions(query)}`));
         const payload = diff.status === 200 ? JSON.parse(diff.body) : null;
         if (payload?.kind !== 'image') continue;
         for (const side of ['old', 'new']) {
@@ -299,12 +301,12 @@ export async function runFullFlow(cwd, { env } = {}) {
             side,
             commit: summary.sha,
           });
-          blobs.push(await authedGet(server.port, server.token, `/api/blob?${blobQuery}`));
+          blobs.push(await get(`/api/blob?${blobQuery}`));
         }
       }
     }
 
-    const refs = await authedGet(server.port, server.token, '/api/refs');
+    const refs = await get('/api/refs');
 
     const incoming = [];
     const branch = state.status === 200 ? JSON.parse(state.body).branch : null;
@@ -314,19 +316,17 @@ export async function runFullFlow(cwd, { env } = {}) {
       );
       if (target) {
         const query = new URLSearchParams({ head: branch.oid, upstream: target.sha });
-        incoming.push(await authedGet(server.port, server.token, `/api/commits/incoming?${query}`));
+        incoming.push(await get(`/api/commits/incoming?${query}`));
       }
     }
 
-    const fileList = await authedGet(server.port, server.token, '/api/files');
+    const fileList = await get('/api/files');
     const searches = [];
     for (const extra of [{}, { case: '1' }, { word: '1' }]) {
       const query = new URLSearchParams({ q: 'a', ...extra });
-      searches.push(await authedGet(server.port, server.token, `/api/search?${query}`));
+      searches.push(await get(`/api/search?${query}`));
     }
-    searches.push(
-      await authedGet(server.port, server.token, `/api/search?${new URLSearchParams({ q: '-n' })}`),
-    );
+    searches.push(await get(`/api/search?${new URLSearchParams({ q: '-n' })}`));
 
     return {
       cwd,

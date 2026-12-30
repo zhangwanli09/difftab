@@ -6,16 +6,18 @@ import {
   fileListError,
   loadFileList,
   matchFiles,
+  missingLists,
   type PathMatch,
   quickOpenVisible,
 } from '../state/quick-open';
 import { SHORTCUTS } from '../state/shortcuts';
-import { openFile, repoState } from '../state/store';
+import { openFile } from '../state/store';
+import { allFiles, local, workspaceName, workspaces } from '../state/workspaces';
 import { splitForDisplay } from './ChangeList';
 import { QuickPick, type RowProps } from './QuickPick';
 
 function changedPaths(): PathMatch[] {
-  const files = repoState.value?.files ?? [];
+  const files = allFiles.value;
   return files
     .filter((file) => !isAbsentFromWorktree(file))
     .map((file) => ({ path: file.path, score: 0, positions: [] }));
@@ -26,7 +28,7 @@ export function QuickOpen({ anchor }: { anchor: RefObject<HTMLElement> }) {
 
   useEffect(() => {
     void loadFileList();
-  }, []);
+  }, [workspaces.value]);
 
   const close = () => {
     quickOpenVisible.value = false;
@@ -48,7 +50,7 @@ export function QuickOpen({ anchor }: { anchor: RefObject<HTMLElement> }) {
       keyOf={(match) => match.path}
       Row={PathRow}
       context={null}
-      status={fileListError.value}
+      status={fileListError.value ?? (missingLists.value.length ? 'Incomplete file list' : null)}
       noMatch={(query) =>
         query.trim() === ''
           ? 'No changed files — type to search by name'
@@ -65,10 +67,13 @@ export function QuickOpen({ anchor }: { anchor: RefObject<HTMLElement> }) {
 function PathRow({ item }: RowProps<PathMatch, null>) {
   const { dir, name } = splitForDisplay(item.path);
   const hit = new Set(item.positions);
-  const nameStart = item.path.length - name.length;
+  const nameStart = local(item.path).length - name.length;
   return (
-    <div class="truncate" title={item.path}>
+    <div class="truncate" title={local(item.path)}>
       {emphasize(name, nameStart, hit)}
+      {workspaceName(item.path) && (
+        <span class="ml-2 text-xs text-description-foreground">{workspaceName(item.path)}</span>
+      )}
       {dir && (
         <span class="ml-2 text-xs text-description-foreground">{emphasize(dir, 0, hit)}</span>
       )}

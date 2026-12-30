@@ -40,9 +40,11 @@ export function connectEvents(): () => void {
       void refresh();
     });
     next.addEventListener('heartbeat', seen);
-    next.addEventListener('change', () => {
+    next.addEventListener('change', (event) => {
       seen();
-      void refresh();
+      const workspace = event?.data && JSON.parse(event.data).workspace;
+      if (workspace) void refresh(workspace);
+      else void refresh();
     });
     next.addEventListener('error', () => {
       if (!disposed) disconnected.value = true;

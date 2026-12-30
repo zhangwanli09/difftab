@@ -62,6 +62,7 @@ export function createWatcher(options: WatcherOptions): WatchHandle {
   let workspaceWatcher: FSWatcher | null = null;
   let timer: NodeJS.Timeout | null = null;
   let pollTimer: NodeJS.Timeout | null = null;
+  let failed = false;
   let lastSnapshot: string | null = null;
   let polling = false;
   let pollLoopStarted = false;
@@ -85,9 +86,13 @@ export function createWatcher(options: WatcherOptions): WatchHandle {
         pollInFlight = false;
         return;
       }
-      if (lastSnapshot !== null && snapshot !== lastSnapshot) schedule();
+      if (failed || (lastSnapshot !== null && snapshot !== lastSnapshot)) schedule();
+      failed = false;
       lastSnapshot = snapshot;
-    } catch {}
+    } catch {
+      if (!failed) schedule();
+      failed = true;
+    }
     pollInFlight = false;
     if (closed) return;
     armPoll();

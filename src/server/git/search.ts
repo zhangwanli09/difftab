@@ -38,20 +38,30 @@ export function grepArgs({ query, matchCase, wholeWord }: SearchOptions): string
   ];
 }
 
-export async function searchRepo(root: string, options: SearchOptions): Promise<SearchPayload> {
+export async function searchRepo(
+  root: string,
+  options: SearchOptions,
+  count = 1,
+  index = 0,
+): Promise<SearchPayload> {
+  const share = (budget: number) => Math.floor(budget / count) + (index < budget % count ? 1 : 0);
   const args = grepArgs(options);
-  const result = await runGit(args, root, { maxStdoutBytes: MAX_SEARCH_BYTES, truncate: true });
+  const result = await runGit(args, root, {
+    maxStdoutBytes: share(MAX_SEARCH_BYTES),
+    truncate: true,
+  });
   if (!result.truncated) {
     if (result.code === 1) return { files: [], truncated: false };
     if (result.code !== 0) throw new GitError('exit', args, result.stderr, result.code);
   }
-  return parseGrep(result.stdout, options, result.truncated === true);
+  return parseGrep(result.stdout, options, result.truncated === true, share(MAX_SEARCH_LINES));
 }
 
 export function parseGrep(
   output: string,
   options: SearchOptions,
   truncated: boolean,
+  limit = MAX_SEARCH_LINES,
 ): SearchPayload {
   const pattern = patternOf(options);
   const files: SearchFile[] = [];
@@ -64,7 +74,7 @@ export function parseGrep(
     const afterLine = afterPath === -1 ? -1 : output.indexOf('\0', afterPath + 1);
     const end = afterLine === -1 ? -1 : output.indexOf('\n', afterLine + 1);
     if (end === -1) break;
-    if (lines === MAX_SEARCH_LINES) {
+    if (lines === limit) {
       cut = true;
       break;
     }

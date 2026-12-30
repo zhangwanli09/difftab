@@ -51,6 +51,14 @@ export interface WatchState {
   tier: 'A' | 'B' | 'C';
 }
 
+export interface Workspace {
+  id: string;
+  name: string;
+}
+export interface WorkspaceList {
+  workspaces: Workspace[];
+}
+
 export interface RepoState {
   repoName: string;
   branch: BranchState;

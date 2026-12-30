@@ -1,5 +1,6 @@
 import type { ErrorPayload } from '../../server/shared/protocol';
 import { DISCONNECTED } from './connection';
+import { states, updateWorkspace } from './workspaces';
 
 export function toMessage(cause: unknown): string {
   return cause instanceof Error && cause.message ? cause.message : 'Unknown error';
@@ -13,15 +14,31 @@ function messageFrom(text: string, status: number): string {
   return `Request failed (HTTP ${status}).`;
 }
 
+export class DisconnectedError extends Error {
+  constructor() {
+    super(DISCONNECTED);
+  }
+}
+
 export async function getJson<T>(url: string): Promise<T> {
+  const snapshot = states.peek();
   let res: Response;
   try {
     res = await fetch(url, { headers: { Accept: 'application/json' } });
   } catch {
-    throw new Error(DISCONNECTED);
+    throw new DisconnectedError();
   }
-  if (!res.ok) throw new Error(messageFrom(await res.text(), res.status));
-  return (await res.json()) as T;
+  if (res.status === 503 && !url.startsWith('/api/state')) {
+    const id = new URL(url, document.baseURI).searchParams.get('workspace');
+    if (id && snapshot.get(id) === states.peek().get(id)) updateWorkspace(id, null);
+  }
+  try {
+    if (!res.ok) throw new Error(messageFrom(await res.text(), res.status));
+    return (await res.json()) as T;
+  } catch (cause) {
+    if (cause instanceof TypeError) throw new DisconnectedError();
+    throw cause;
+  }
 }
 
 export interface Tickets {

@@ -30,11 +30,11 @@ import {
   isSegmentOf,
   moveEditorTo,
   type PreviewAction,
-  repoState,
   toggleIgnoreWhitespace,
   toggleWordWrap,
   wordWrap,
 } from '../state/store';
+import { allFiles, local, owner, unavailable, workspaceName } from '../state/workspaces';
 import { CODE_COLORS, splitForDisplay } from './ChangeList';
 import { inRightHalf, leftTarget } from './drag';
 import { Icon, KIND_ICON } from './Icon';
@@ -61,6 +61,7 @@ const NO_ACTIONS: EditorActionState = {
 };
 
 function actionsOf(editor: Editor | null): EditorActionState {
+  if (editor && unavailable.value.has(owner(editor.path))) return NO_ACTIONS;
   switch (editor?.kind) {
     case undefined:
       return NO_ACTIONS;
@@ -99,8 +100,12 @@ function actionsOf(editor: Editor | null): EditorActionState {
       return multiDiffActions(commitChangesStates.value, (key) => isSegmentOf(editor.sha, key));
     }
     case 'changes': {
-      if ((repoState.value?.files.length ?? 0) === 0) return NO_ACTIONS;
-      return multiDiffActions(changesStates.value, () => true);
+      if (!allFiles.value.some((file) => !editor.path || owner(editor.path) === owner(file.path)))
+        return NO_ACTIONS;
+      return multiDiffActions(
+        changesStates.value,
+        (key) => !editor.path || owner(editor.path) === owner(key),
+      );
     }
   }
 }
@@ -133,9 +138,10 @@ export function distinguishingDirs(paths: readonly string[]): Map<string, string
   const byName = new Map<string, { path: string; segments: string[] }[]>();
   for (const path of new Set(paths)) {
     const { name } = splitForDisplay(path);
-    const entry = { path, segments: path.split('/').slice(0, -1) };
-    const group = byName.get(name);
-    if (group === undefined) byName.set(name, [entry]);
+    const entry = { path, segments: local(path).split('/').slice(0, -1) };
+    const label = `${owner(path)}/${name}`;
+    const group = byName.get(label);
+    if (group === undefined) byName.set(label, [entry]);
     else group.push(entry);
   }
   const dirs = new Map<string, string>();
@@ -200,11 +206,11 @@ function tabTitle(editor: Editor): string {
     case 'changes':
       return 'Working tree changes';
     case 'commit':
-      return `${editor.path} @ ${editor.sha}`;
+      return `${local(editor.path)} @ ${local(editor.sha)}`;
     case 'commit-changes':
-      return `${editor.subject} @ ${editor.sha}`;
+      return `${editor.subject} @ ${local(editor.sha)}`;
     default:
-      return editor.path;
+      return local(editor.path);
   }
 }
 
@@ -254,6 +260,7 @@ function Tab({
   dir: string | undefined;
 }) {
   const key = keyOf(editor);
+  const workspace = workspaceName(editor.path);
   const self = useRef<HTMLDivElement>(null);
   const actionCount = active ? viewOf(group).actionCount.value : 0;
   const code = useComputed(() => {
@@ -280,7 +287,8 @@ function Tab({
         type="button"
         role="tab"
         aria-selected={active}
-        title={tabTitle(editor)}
+        data-global-changes={editor.kind === 'changes' && !editor.path ? true : undefined}
+        title={[workspace, tabTitle(editor)].filter(Boolean).join(' · ')}
         draggable
         onDragStart={(event) => {
           event.dataTransfer?.setData(DRAG_TYPE, key);
@@ -300,6 +308,7 @@ function Tab({
         <Icon icon={KIND_ICON[editor.kind]} class="shrink-0" />
         <span class={`max-w-64 min-w-0 truncate pr-0.5 ${editor.pinned ? '' : 'italic'} ${color}`}>
           <TabLabel editor={editor} />
+          {workspace && <span class="ml-1.5 text-xs text-description-foreground">{workspace}</span>}
           {dir && <span class="ml-1.5 text-xs text-description-foreground">{dir}</span>}
         </span>
       </button>

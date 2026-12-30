@@ -48,7 +48,7 @@ cd /path/to/your/repo
 difftab
 ```
 
-Your default browser opens the repository. Running the command again reuses the same instance.
+Your default browser opens the repository. Pass one or more directories to choose what to review. For example, `difftab frontend backend` opens both workspaces in one tab with shared search and split editors. Running the command with the same set of workspaces in any order reuses the instance.
 After the last tab closes, the process exits after 45 idle seconds by default.
 
 | Option | What it does |

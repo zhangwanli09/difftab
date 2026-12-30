@@ -50,7 +50,7 @@ export async function main(argv: string[]): Promise<void> {
   }
 
   try {
-    await start({ cwd: process.cwd(), noOpen: options.noOpen });
+    await start({ cwd: process.cwd(), paths: options.paths, noOpen: options.noOpen });
   } catch (cause) {
     if (
       cause instanceof PreflightError ||

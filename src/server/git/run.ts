@@ -61,7 +61,27 @@ export class GitError extends Error {
   }
 }
 
-export function runGitRaw(
+const waiting: Array<() => void> = [];
+let running = 0;
+const MAX_GIT = 4;
+
+export async function runGitRaw(
+  args: readonly string[],
+  cwd: string,
+  options: RunOptions = {},
+): Promise<GitResult<Buffer>> {
+  if (running >= MAX_GIT) await new Promise<void>((resolve) => waiting.push(resolve));
+  else running++;
+  try {
+    return await execute(args, cwd, options);
+  } finally {
+    const next = waiting.shift();
+    if (next) next();
+    else running--;
+  }
+}
+
+function execute(
   args: readonly string[],
   cwd: string,
   options: RunOptions = {},
@@ -70,6 +90,15 @@ export function runGitRaw(
   return new Promise((resolvePromise, rejectPromise) => {
     const argv = argvOf(args);
     const env: NodeJS.ProcessEnv = { ...process.env, ...GIT_ENV };
+    for (const key of [
+      'GIT_DIR',
+      'GIT_WORK_TREE',
+      'GIT_COMMON_DIR',
+      'GIT_INDEX_FILE',
+      'GIT_OBJECT_DIRECTORY',
+      'GIT_PREFIX',
+    ])
+      delete env[key];
     // check-ignore 拒绝 literal magic，调用方逐条加 ./ 前缀。
     if (args[0] === 'check-ignore') env.GIT_LITERAL_PATHSPECS = '0';
     const child = spawn('git', argv, {
@@ -84,6 +113,9 @@ export function runGitRaw(
     let overflowed = false;
 
     child.stdout?.on('data', (chunk: Buffer) => {
+      if (overflowed) return;
+      if (options.truncate && outBytes + chunk.length > limit)
+        out.push(chunk.subarray(0, limit - outBytes));
       outBytes += chunk.length;
       if (outBytes > limit) {
         overflowed = true;

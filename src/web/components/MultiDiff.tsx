@@ -2,6 +2,7 @@ import type { ComponentChildren, Ref } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { DiffContext } from '../state/editors';
 import { type DiffRequestState, ignoreWhitespace } from '../state/store';
+import { local } from '../state/workspaces';
 import { splitForDisplay } from './ChangeList';
 import { DiffContent, fillsPanel } from './DiffView';
 import { CopyPathButton, ExpandChevron } from './tree-row';
@@ -59,8 +60,8 @@ function SegmentHeader({
   const { dir, name } = splitForDisplay(path);
   return (
     <div
-      class="sticky top-0 z-10 flex h-8 items-center gap-1.5 border-b border-panel-border bg-side-bar-section-header-background pr-1.5 pl-2 text-sm"
-      title={path}
+      class="sticky top-0 [.workspace-changes_&]:top-8 z-10 flex h-8 items-center gap-1.5 border-b border-panel-border bg-side-bar-section-header-background pr-1.5 pl-2 text-sm"
+      title={local(path)}
     >
       <button
         type="button"
