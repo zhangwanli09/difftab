@@ -32,15 +32,15 @@
 - **退出前的报错走 `writeSync(2, …)` 并裹 try/catch**：`process.stderr.write` 写管道在 Windows 上是异步的，紧跟 `process.exit()` 时整条消息丢掉——而这句提示正是自动化验证「它是自己走的」的判据。**读端可能先走**（`| head -1`）：入口给 stdout / stderr 各挂一个只咽 **EPIPE、ECONNRESET 与 ENOTCONN** 的 `'error'` 监听器。后两个是 macOS 上同一件事的另外两种拼法（stdio 管道是 unix socket），漏了任一个 `| head -1` 偶发以 1 退出。
 - **已知边界**：HTTP/1.1 同源 6 条并发连接上限，一条常驻 SSE 占一条，超过 6 个标签页时新标签挂起。实际场景无影响。
 
-## 同仓库单实例
+## 同集合单实例
 
-- 注册表写在 `os.tmpdir()`，文件名是仓库绝对路径的 hash。**绝不能写进 `.git/` 或工作区**——既污染 `git status`，也违背零写操作承诺。
+- 注册表写在 `os.tmpdir()`，文件名是归一化根目录集合排序后的 hash，单根保留原键。**绝不能写进 `.git/` 或工作区**——既污染 `git status`，也违背零写操作承诺。
 - 它存着端口与 token，而 Linux 的 `/tmp` 同机用户可读：**必须 `mode: 0o600` + `O_EXCL` 创建**，不先建后 chmod（竞态窗口）。
 - **注册表的键必须归一化后再 hash**：写入侧是 `--show-toplevel`、读取侧是 `process.cwd()`，字面量未必相同（Windows 的 `/` vs `\`、macOS 的 `/var` 符号链接）。
 - 清理时**解析失败不等于是自己的**——会删掉另一个活着实例的条目。
 - **陈旧实例用 HTTP 探活而非 pid**——pid 会被复用。
-- **探活**：向记录的端口发 `GET /api/instance`，带记录里的 token 与合规 `Host`（三道校验一视同仁）。**命中要两条同时成立**：200（403 说明端口已归别的进程，哪怕也是 difftab），且返回的仓库路径与本次 `--show-toplevel` **归一化后**相等。命中即打印同一个 URL、拉起浏览器、以 0 退出，**全程不碰注册表**。未命中按陈旧处理，照常启动并覆盖条目。**正文另设 64 KB 上限**：端口可能归了任何服务，应答可以是无穷的流。
-- **探活超时 1.5s，不取更短**：被探实例可能正卡在 Linux 用户态递归遍历里，超时过短的代价是**给同一个仓库起第二个进程**；过长只让启动慢（端口已死时 `ECONNREFUSED` 是立即返回的）。
+- **探活**：向记录的端口发 `GET /api/instance`，带记录里的 token 与合规 `Host`（三道校验一视同仁）。**命中要两条同时成立**：200（403 说明端口已归别的进程，哪怕也是 difftab），且单根路径归一化后相等，或多根集合的 SHA-256 摘要相等（归一化、去重、排序后用 NUL 分隔）。命中即打印同一个 URL、拉起浏览器、以 0 退出，**全程不碰注册表**。未命中按陈旧处理，照常启动并覆盖条目。**正文另设 64 KiB 上限**：端口可能归了任何服务，应答可以是无穷的流。
+- **探活超时 1.5s，不取更短**：被探实例可能正卡在 Linux 用户态递归遍历里，超时过短的代价是**给同一个工作区集合起第二个进程**；过长只让启动慢（端口已死时 `ECONNREFUSED` 是立即返回的）。
 - **拿到响应头之后的 `req.destroy()` 也要自己 `resolve`**——那之后错误只落在 `res` 上而 `IncomingMessage` 会把它吞掉，启动整个吊死。
 
 ## 本地安全
@@ -65,6 +65,8 @@
 
 类型定义放 `src/server/shared/`，前后端共享——**除了 `InstanceInfo`**：`shared/` 是前端唯一允许 import 的后端目录，而它的唯一消费者是下一个 CLI 进程，放进去会让「前端依赖什么」无法按目录回答。它与端点同住 `http/`，由 `cli/probe.ts` 以 `import type` 取用。
 
+多工作区下，未指定工作区的 `/api/state` 返回按启动顺序排列的 `workspaces`（每项有 `id` 和 `name`）。各仓库数据请求用 `workspace` 参数选择成员，拒绝未知标识。每页共用的 `change` 事件携带 `workspace`。注册表保留完整的 `repoRoots`，多工作区探活只返回集合摘要和进程号。详见[多工作区](workspaces.md)。
+
 **端点全部为 `GET`。** 出现 `POST` / `PUT` / `DELETE` 即意味着有人在往只读承诺外扩功能。
 
 | 端点 | 返回 | 说明 |
@@ -83,7 +85,7 @@
 | `GET /api/files` | `FileList` | Quick Open 用的全仓文件路径（已跟踪 + 未跟踪，不含被忽略的与 submodule），无参数 |
 | `GET /api/search?q=&case=1&word=1` | `SearchPayload` | 全仓字面量搜索；`q` 必填、≤ 1,000 字符、不得含 `\n` / `\r` / `\0`，否则 400 |
 | `GET /api/events` | SSE | 事件 `change` / `heartbeat`；空闲退出以本端点的连接数判定 |
-| `GET /api/instance` | `{ repoRoot, pid }` | 探活复用**唯一**的消费者 |
+| `GET /api/instance` | `{ repoRoot, pid }` 或 `{ rootsDigest, pid }` | 探活复用**唯一**的消费者 |
 
 **协议类型**见 [protocol.ts](../../src/server/shared/protocol.ts)，以下记录字段语义。
 
@@ -96,7 +98,7 @@
   - **`size` 只用于展示，可以是 0**（已删除的文件）：前端此时不显示体积，不编一个数出来。
   - **`image` 只带元数据，字节走 `/api/blob`**：`old` / `new` 各是 `ImageSide { path; size; version } | null`。`version` 是内容身份，前端只比对不解读；`path` 由后端填好（重命名旧侧是 `oldPath`），前端不自己拼。不内联 base64：大 33% 且没法按侧懒加载。
   - **`text` / `untracked-text` 可带 `preview { old; new }`**（两侧同 `ImageSide`），只在 `.svg` 上、两侧都不超 5MB 时出现；缺省即「没有可预览的」。前端只认这个字段，不判扩展名。
-- `InstanceInfo { repoRoot; pid }`——**唯一正文里带绝对路径的响应**：路径就是被问的那件事，而拿着 token 本就能读遍整个仓库。前端不消费它。
+- `InstanceInfo` 的单工作区响应 `{ repoRoot, pid }`——**唯一正文里带绝对路径的响应**：路径就是被问的那件事，而拿着 token 本就能读遍整个仓库。前端不消费它。
 - `repoName: string`——工作区根目录的 **basename**，回答「这个标签属于哪个项目」的最小一份；**不复用 `InstanceInfo.repoRoot`**。空串即根目录没有 basename，显示什么归前端。
 - `TreeEntry { name; path; kind: 'directory' | 'file'; ignored }` 与 `TreePayload { path; entries }`——`path: ''` 即仓库根。**`ignored` 由后端给**：前端没有 `.gitignore` 的语义。一次只回一层。
 - `FilePayload` 为判别联合：`text { content; preview?; markdown? }` / `symlink { target }` / `binary` / `image { size, version }` / `too-large { size, reason }`。**`symlink` 单独成一支**：「这是一个指向 X 的链接」与「这是 X 的内容」是两句话。`preview { size; version }` 与 diff 那侧同一条口径，只在 `.svg` 上出现。`markdown: true` 只在 `.md` / `.markdown` 上出现，缺省即不可渲染；前端只认这个字段，不判扩展名。

@@ -2,6 +2,7 @@ import { batch, signal } from '@preact/signals';
 import type { TreeEntry, TreePayload } from '../../server/shared/protocol';
 import { getJson, latestWins, toMessage } from './http';
 import { removeFrom, setIn } from './immutable';
+import { owner, pathQuery, scoped, scopeFile } from './workspaces';
 
 export const ROOT = '';
 
@@ -25,10 +26,14 @@ export async function loadDir(path: string, force = false): Promise<void> {
   if (!force && dirTickets.pending(path)) return;
   const ticket = dirTickets.claim(path);
   try {
-    const query = new URLSearchParams({ path });
+    const query = pathQuery(path);
     const payload = await getJson<TreePayload>(`/api/tree?${query}`);
     if (!dirTickets.isCurrent(ticket, path)) return;
-    treeCache.value = setIn(treeCache.value, path, payload.entries);
+    treeCache.value = setIn(
+      treeCache.value,
+      path,
+      owner(path) ? payload.entries.map((entry) => scopeFile(owner(path), entry)) : payload.entries,
+    );
     treeErrors.value = removeFrom(treeErrors.value, path);
   } catch (cause) {
     if (!dirTickets.isCurrent(ticket, path)) return;
@@ -54,7 +59,9 @@ export function collapseAll(): void {
 }
 
 export function revealPath(path: string): void {
-  const missing = ancestorDirs(path).filter((dir) => !expandedDirs.value.has(dir));
+  const dirs = ancestorDirs(path);
+  if (owner(path)) dirs.unshift(scoped(owner(path), ''));
+  const missing = dirs.filter((dir) => !expandedDirs.value.has(dir));
   if (missing.length === 0) return;
   for (const dir of missing) {
     void loadDir(dir).then(() => {
@@ -73,8 +80,10 @@ function backOut(dir: string): void {
   });
 }
 
-export function refreshTree(): void {
+export function refreshTree(id?: string): void {
   for (const path of [ROOT, ...expandedDirs.value]) {
-    if (treeCache.value.has(path)) void loadDir(path, true);
+    if (id !== undefined && owner(path) !== id) continue;
+    const cached = treeCache.value.has(path);
+    if (cached || treeErrors.value.has(path)) void loadDir(path, cached);
   }
 }

@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 
 export interface CliOptions {
+  paths: string[];
   version: boolean;
   help: boolean;
   noOpen: boolean;
@@ -11,7 +12,8 @@ export class CliUsageError extends Error {}
 export const HELP_TEXT = `difftab — see what changed in this repository (read-only)
 
 Usage:
-  difftab [options]
+  difftab [options] [directory ...]
+  difftab frontend backend
 
 Options:
   --no-open      print the URL instead of opening a browser
@@ -23,7 +25,7 @@ difftab never writes to your repository.
 
 export function parseCliArgs(argv: readonly string[]): CliOptions {
   try {
-    const { values } = parseArgs({
+    const { values, positionals } = parseArgs({
       args: [...argv],
       options: {
         version: { type: 'boolean', short: 'v' },
@@ -31,9 +33,10 @@ export function parseCliArgs(argv: readonly string[]): CliOptions {
         'no-open': { type: 'boolean' },
       },
       strict: true,
-      allowPositionals: false,
+      allowPositionals: true,
     });
     return {
+      paths: positionals,
       version: values.version === true,
       help: values.help === true,
       noOpen: values['no-open'] === true,

@@ -5,6 +5,7 @@ import {
   canSplit,
   draggingEditor,
   type EditorGroup,
+  follow,
   groupFocusRequest,
   keyOf,
   type SplitSide,
@@ -12,6 +13,7 @@ import {
 import { observeDiffPanel } from '../state/layout';
 import { splitStyle } from '../state/sidebar';
 import { moveEditorTo, splitEditorTo } from '../state/store';
+import { owner, unavailable } from '../state/workspaces';
 import { CommitChangesView } from './CommitChangesView';
 import { CommitDiffView, DiffView } from './DiffView';
 import { edgeOf, leftTarget } from './drag';
@@ -19,6 +21,7 @@ import { EditorTabs } from './EditorTabs';
 import { PanelEmptyState } from './EmptyState';
 import { FileView } from './FileView';
 import { GroupContext } from './group-context';
+import { Unavailable } from './Unavailable';
 import { WorktreeChangesView } from './WorktreeChangesView';
 
 type DropZone = SplitSide | 'move' | null;
@@ -77,10 +80,12 @@ function GroupBody({ group }: { group: EditorGroup }) {
         else splitEditorTo(group, dragging.key, next);
       }}
     >
-      {active.kind === 'file' ? (
+      {unavailable.value.has(owner(active.path)) ? (
+        <Unavailable id={owner(active.path)} />
+      ) : active.kind === 'file' ? (
         <FileView key={keyOf(active)} path={active.path} />
       ) : active.kind === 'changes' ? (
-        <WorktreeChangesView key={keyOf(active)} />
+        <WorktreeChangesView id={owner(active.path)} key={keyOf(active)} />
       ) : active.kind === 'commit-changes' ? (
         <CommitChangesView key={keyOf(active)} sha={active.sha} />
       ) : active.kind === 'commit' ? (
@@ -108,8 +113,12 @@ export function EditorGroupView({ group, first }: { group: EditorGroup; first: b
 
   const hasTabs = useComputed(() => group.active.value !== null).value;
 
-  const focus = () => {
-    if (activeGroup.peek() !== group) activeGroup.value = group;
+  const focus = (event: Event) => {
+    if (activeGroup.peek() !== group) {
+      activeGroup.value = group;
+      if (!(event.target instanceof Element && event.target.closest('[data-global-changes]')))
+        follow(group.active.peek());
+    }
   };
 
   return (

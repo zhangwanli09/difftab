@@ -1,6 +1,6 @@
 import { useComputed } from '@preact/signals';
 import { Component, type ComponentChildren } from 'preact';
-import { useMemo } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import {
   changesContextOf,
   changesEntryOf,
@@ -10,11 +10,13 @@ import {
   codeOf,
   ensureChangesSegment,
   expandChangesContext,
-  repoState,
 } from '../state/store';
+import { allFiles, stateFor, unavailable, workspaces } from '../state/workspaces';
 import { StatusBadge } from './ChangeList';
 import { LOADING, Notice, Panel } from './DiffView';
 import { Segment, useSegmentWatcher, type Watcher } from './MultiDiff';
+import { ExpandChevron } from './tree-row';
+import { Unavailable } from './Unavailable';
 
 function ChangesSegment({ path, watcher }: SegmentProps) {
   const state = useComputed(() => changesStates.value.get(path)).value ?? LOADING;
@@ -53,9 +55,17 @@ class ChangesSegmentShell extends Component<SegmentProps> {
   }
 }
 
-export function WorktreeChangesView() {
-  const files = repoState.value?.files;
-  const { scroller, watcher } = useSegmentWatcher();
+function ChangesSection({
+  id,
+  name,
+  watcher,
+}: {
+  id: string;
+  name?: string;
+  watcher: Watcher | null;
+}) {
+  const [open, setOpen] = useState(true);
+  const files = stateFor(id)?.files;
   const ordered = useMemo(() => (files === undefined ? null : changesFilesOf(files)), [files]);
 
   let body: ComponentChildren;
@@ -66,5 +76,46 @@ export function WorktreeChangesView() {
       <ChangesSegmentShell key={file.path} path={file.path} watcher={watcher} />
     ));
   }
-  return <Panel scrollRef={scroller}>{body}</Panel>;
+  if (unavailable.value.has(id)) return <Unavailable id={id} />;
+  if (!name) return <>{body}</>;
+  if (!ordered?.length) return null;
+  return (
+    <section class="workspace-changes">
+      <button
+        type="button"
+        aria-expanded={open}
+        class="sticky top-0 z-20 flex h-8 w-full items-center gap-2 border-b border-panel-border bg-title-bar-background px-2 text-sm font-medium"
+        onClick={() => setOpen(!open)}
+      >
+        <ExpandChevron expanded={open} />
+        <span class="truncate">{name}</span>
+        {ordered.length}
+      </button>
+      {open && body}
+    </section>
+  );
+}
+
+export function WorktreeChangesView({ id = '' }: { id?: string }) {
+  const { scroller, watcher } = useSegmentWatcher();
+  const list = workspaces.value;
+  const global = !id && list.length > 0;
+  const incomplete = unavailable.value.size > 0;
+  const pending = list.some((w) => !stateFor(w.id) && !unavailable.value.has(w.id));
+  return (
+    <Panel scrollRef={scroller}>
+      {global ? (
+        <>
+          {incomplete && <Notice>Incomplete results</Notice>}
+          {pending && <Notice>Loading…</Notice>}
+          {!pending && !incomplete && !allFiles.value.length && <Notice>No changes</Notice>}
+          {list.map((w) => (
+            <ChangesSection key={w.id} {...w} watcher={watcher} />
+          ))}
+        </>
+      ) : (
+        <ChangesSection id={id} watcher={watcher} />
+      )}
+    </Panel>
+  );
 }

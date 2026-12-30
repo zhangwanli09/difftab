@@ -4,6 +4,7 @@ import type { TreeEntry } from '../../server/shared/protocol';
 import { activeEditorPath, editorKey, pinEditor } from '../state/editors';
 import { type ChangeCode, codeByPath, openFile } from '../state/store';
 import { expandedDirs, ROOT, revealPath, toggleDir, treeCache, treeErrors } from '../state/tree';
+import { local, scoped, unavailable, workspaces } from '../state/workspaces';
 import { CODE_COLORS, STATUS_SLOT, StatusBadge } from './ChangeList';
 import {
   ChevronPlaceholder,
@@ -16,6 +17,7 @@ import {
   TreeLevelList,
   TreeRow,
 } from './tree-row';
+import { Unavailable } from './Unavailable';
 
 function DirBadge({ code }: { code: ChangeCode }) {
   return (
@@ -61,12 +63,12 @@ function Row({ entry, depth }: { entry: TreeEntry; depth: number }) {
       buttonRef={button}
       onClick={() => (isDir ? toggleDir(entry.path) : openFile(entry.path))}
       onDblClick={isDir ? undefined : () => pinEditor(editorKey('file', entry.path))}
-      title={entry.path}
+      title={local(entry.path) || entry.name}
       aria-expanded={isDir ? isExpanded : undefined}
       class={rowClass}
       style={indent(depth)}
       badge={code !== null && (isDir ? <DirBadge code={code} /> : <StatusBadge code={code} />)}
-      actions={<CopyPathButton path={entry.path} />}
+      actions={local(entry.path) ? <CopyPathButton path={entry.path} /> : null}
       sublevel={isExpanded && <Level path={entry.path} depth={depth + 1} />}
     >
       {isDir ? <ExpandChevron expanded={isExpanded} /> : <ChevronPlaceholder />}
@@ -99,7 +101,25 @@ export function FileTree() {
   });
   return (
     <div class="pt-1">
-      <Level path={ROOT} depth={0} />
+      {workspaces.value.length ? (
+        <TreeLevelList depth={0}>
+          {workspaces.value.map(({ id, name }) =>
+            unavailable.value.has(id) ? (
+              <li key={id}>
+                <Unavailable id={id} />
+              </li>
+            ) : (
+              <Row
+                key={id}
+                entry={{ kind: 'directory', name, path: scoped(id, ''), ignored: false }}
+                depth={0}
+              />
+            ),
+          )}
+        </TreeLevelList>
+      ) : (
+        <Level path={ROOT} depth={0} />
+      )}
     </div>
   );
 }

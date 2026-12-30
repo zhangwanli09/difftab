@@ -1,6 +1,7 @@
 import { signal } from '@preact/signals';
 import { toggleIn } from './immutable';
 import type { ChangeGroupId } from './store';
+import { local } from './workspaces';
 
 export type ChangeView = 'list' | 'tree';
 
@@ -78,7 +79,7 @@ export function buildChangeTree<T extends HasPath>(files: readonly T[]): ChangeN
       path = path === '' ? segment : `${path}/${segment}`;
       let dir = level.dirs.get(segment);
       if (dir === undefined) {
-        dir = building(segment, path);
+        dir = building(local(segment), path);
         level.dirs.set(segment, dir);
       }
       level = dir;

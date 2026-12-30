@@ -1,4 +1,4 @@
-import { signal } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import type {
   CommitDetail,
   CommitFileEntry,
@@ -10,7 +10,8 @@ import type {
 } from '../../server/shared/protocol';
 import { getJson, singleFlight, toMessage } from './http';
 import { setIn } from './immutable';
-import { ensureGraphRefs, findUpstream, graphRefsFor } from './refs';
+import { ensureGraphRefs, findUpstream, graphRefsFor, resetGraphRefs } from './refs';
+import { activeWorkspace, local, owner, scopeFile, workspaceUrl } from './workspaces';
 
 export interface LoadedHistory {
   head: string | null;
@@ -44,18 +45,30 @@ export function mergeFirstPage(list: LoadedHistory | null, page: CommitPage): Lo
   };
 }
 
-export const refreshHistory = singleFlight(fetchFirstPage);
+let revision = 0;
+
+function historyQueue(fetchPage: () => Promise<void>) {
+  const epoch = revision;
+  return singleFlight(async () => {
+    if (epoch === revision) await fetchPage();
+  });
+}
+
+let firstPageQueue = historyQueue(fetchFirstPage);
+export const refreshHistory = () => firstPageQueue();
 
 async function fetchFirstPage(): Promise<void> {
+  const current = revision;
   try {
-    const page = await getJson<CommitPage>('/api/commits');
+    const page = await getJson<CommitPage>(workspaceUrl('/api/commits', activeWorkspace.value));
+    if (current !== revision) return;
     historyError.value = null;
     const merged = mergeFirstPage(historyList.value, page);
     if (merged === historyList.value) return;
     if (merged.anchor !== historyList.value?.anchor) moreError.value = null;
     historyList.value = merged;
   } catch (cause) {
-    historyError.value = toMessage(cause);
+    if (current === revision) historyError.value = toMessage(cause);
   }
 }
 
@@ -67,11 +80,14 @@ function historyIsCurrent(state: RepoState): boolean {
 
 export async function ensureHistory(state: RepoState | null): Promise<void> {
   if (state === null) return;
+  const current = revision;
   latestState = state;
   if (incomingRange(state, null) === null) clearIncoming();
   await Promise.all([
     historyIsCurrent(state) ? undefined : refreshHistory(),
-    ensureGraphRefs(state).then(() => ensureIncoming(latestState ?? state)),
+    ensureGraphRefs(state).then(() =>
+      current === revision ? ensureIncoming(latestState ?? state) : undefined,
+    ),
   ]);
 }
 
@@ -116,14 +132,17 @@ export async function ensureIncoming(state: RepoState): Promise<void> {
   await refreshIncoming();
 }
 
-const refreshIncoming = singleFlight(fetchIncoming);
+let refreshIncoming = historyQueue(fetchIncoming);
 
 async function fetchIncoming(): Promise<void> {
   const range = wanted;
   if (range === null) return;
   try {
     const page = await getJson<IncomingPage>(
-      `/api/commits/incoming?${new URLSearchParams({ ...range })}`,
+      workspaceUrl(
+        `/api/commits/incoming?${new URLSearchParams({ ...range })}`,
+        activeWorkspace.value,
+      ),
     );
     if (wanted !== range) return;
     incomingError.value = null;
@@ -149,13 +168,17 @@ export function resetIncoming(): void {
 export async function loadMore(): Promise<void> {
   const current = historyList.value;
   if (current === null || current.anchor === null || !current.hasMore || loadingMore.value) return;
+  const epoch = revision;
   loadingMore.value = true;
   moreError.value = null;
   const { anchor } = current;
   const skip = current.commits.length - current.offset;
   try {
     const query = new URLSearchParams({ head: anchor, skip: String(skip) });
-    const page = await getJson<CommitPage>(`/api/commits?${query}`);
+    const page = await getJson<CommitPage>(
+      workspaceUrl(`/api/commits?${query}`, activeWorkspace.value),
+    );
+    if (epoch !== revision) return;
     const latest = historyList.value;
     if (
       latest === null ||
@@ -169,9 +192,10 @@ export async function loadMore(): Promise<void> {
       hasMore: page.hasMore,
     };
   } catch (cause) {
-    if (historyList.value?.anchor === anchor) moreError.value = toMessage(cause);
+    if (epoch === revision && historyList.value?.anchor === anchor)
+      moreError.value = toMessage(cause);
   } finally {
-    loadingMore.value = false;
+    if (epoch === revision) loadingMore.value = false;
   }
 }
 
@@ -201,7 +225,10 @@ export const expandedCommits = signal<ReadonlySet<string>>(new Set());
 async function loadCommit(sha: string): Promise<void> {
   commitDetails.value = setIn(commitDetails.value, sha, { status: 'loading' });
   try {
-    const detail = await getJson<CommitDetail>(`/api/commit?${new URLSearchParams({ sha })}`);
+    const detail = await getJson<CommitDetail>(
+      workspaceUrl(`/api/commit?${new URLSearchParams({ sha: local(sha) })}`, owner(sha)),
+    );
+    if (owner(sha)) detail.files = detail.files.map((file) => scopeFile(owner(sha), file));
     commitDetails.value = setIn(commitDetails.value, sha, { status: 'ready', detail });
   } catch (cause) {
     commitDetails.value = setIn(commitDetails.value, sha, {
@@ -227,4 +254,16 @@ export function ensureCommitDetail(sha: string): void {
   if (state === undefined || state.status === 'error') void loadCommit(sha);
 }
 
-export const shortSha = (sha: string): string => sha.slice(0, 7);
+export const shortSha = (sha: string): string => local(sha).slice(0, 7);
+effect(() => {
+  void activeWorkspace.value;
+  revision++;
+  firstPageQueue = historyQueue(fetchFirstPage);
+  refreshIncoming = historyQueue(fetchIncoming);
+  historyList.value = null;
+  historyError.value = null;
+  loadingMore.value = false;
+  moreError.value = null;
+  resetIncoming();
+  resetGraphRefs();
+});

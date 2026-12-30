@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import {
+  matchesRoots,
   readRegistry,
   registryPath,
   removeRegistry,
@@ -33,6 +34,18 @@ describe('键归一化', () => {
     const dir = tempRepo();
     expect(registryPath(`${dir}${sep}`)).toBe(registryPath(dir));
     expect(registryPath(join(dir, '.'))).toBe(registryPath(dir));
+  });
+
+  test('注册和探活必须核对整个集合，路径顺序和重复成员不影响身份', () => {
+    const a = tempRepo(),
+      b = tempRepo(),
+      c = tempRepo();
+    const pair = { repoRoot: a, repoRoots: [a, b] };
+    expect(matchesRoots(pair, [b, a, a])).toBe(true);
+    expect(matchesRoots(pair, [a, c])).toBe(false);
+    expect(matchesRoots(pair, a)).toBe(false);
+    expect(matchesRoots({ repoRoot: a }, [a, b])).toBe(false);
+    expect(matchesRoots({ repoRoot: a, repoRoots: [`${a}\0${b}`] }, [a, b])).toBe(false);
   });
 
   test('写入后用另一种写法读得回来', () => {

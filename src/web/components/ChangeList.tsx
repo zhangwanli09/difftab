@@ -26,6 +26,7 @@ import {
   openFile,
   selectFile,
 } from '../state/store';
+import { local } from '../state/workspaces';
 import { IconButton } from './IconButton';
 import {
   ChevronPlaceholder,
@@ -55,6 +56,7 @@ const BADGE_LETTERS: Partial<Record<StatusCode, string>> = { U: '!', '?': 'U' };
 const badgeLetter = (code: StatusCode) => BADGE_LETTERS[code] ?? code;
 
 export function splitForDisplay(path: string): { dir: string; name: string } {
+  path = local(path);
   const slash = path.lastIndexOf('/');
   return slash === -1
     ? { dir: '', name: path }
@@ -122,7 +124,7 @@ function FileRow({
     <TreeRow
       onClick={() => selectFile(file)}
       onDblClick={() => pinEditor(editorKey('diff', file.path))}
-      title={file.path}
+      title={local(file.path)}
       class={rowClass}
       style={indent(treeDepth ?? 0)}
       badge={
@@ -169,7 +171,7 @@ function DirRow<T extends HasPath>({
   return (
     <TreeRow
       onClick={() => toggleChangeDir(scope, node.path)}
-      title={node.path}
+      title={local(node.path)}
       aria-expanded={expanded}
       class={DIR_ROW_CLASS}
       style={indent(depth)}

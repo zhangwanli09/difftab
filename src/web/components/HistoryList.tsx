@@ -21,7 +21,8 @@ import {
   toggleCommit,
 } from '../state/history';
 import type { BranchKind } from '../state/refs';
-import { openCommitChanges, repoState, selectCommitFile } from '../state/store';
+import { openCommitChanges, selectCommitFile } from '../state/store';
+import { activeState, activeWorkspace, local, scoped } from '../state/workspaces';
 import { ChangeTreeLevel, GROUP_HEADING, StatusBadge, splitForDisplay } from './ChangeList';
 import { SidebarPlaceholder } from './EmptyState';
 import { Icon, KIND_ICON, REF_ICON } from './Icon';
@@ -123,7 +124,7 @@ function CommitFileRow({
     <TreeRow
       onClick={() => selectCommitFile(sha, file)}
       onDblClick={() => pinEditor(key)}
-      title={file.path}
+      title={local(file.path)}
       class={rowClass}
       style={indent(treeDepth ?? 1)}
       badge={<StatusBadge code={file.status} />}
@@ -135,7 +136,9 @@ function CommitFileRow({
         {dir && !inTree && <span class="ml-2 text-xs text-description-foreground">{dir}</span>}
       </span>
       {file.oldPath && (
-        <span class="min-w-0 truncate text-xs text-description-foreground">← {file.oldPath}</span>
+        <span class="min-w-0 truncate text-xs text-description-foreground">
+          ← {local(file.oldPath)}
+        </span>
       )}
     </TreeRow>
   );
@@ -173,11 +176,12 @@ function CommitFiles({ sha }: { sha: string }) {
 }
 
 function CommitRow({ commit }: { commit: CommitSummary }) {
-  const expanded = useComputed(() => expandedCommits.value.has(commit.sha)).value;
+  const sha = scoped(activeWorkspace.value, commit.sha);
+  const expanded = useComputed(() => expandedCommits.value.has(sha)).value;
   const badges = useComputed(() => badgesBySha.value.get(commit.sha)).value;
   return (
     <TreeRow
-      onClick={() => toggleCommit(commit.sha)}
+      onClick={() => toggleCommit(sha)}
       title={commitTooltip(commit)}
       aria-expanded={expanded}
       class={COMMIT_ROW_CLASS}
@@ -187,11 +191,11 @@ function CommitRow({ commit }: { commit: CommitSummary }) {
           key="open"
           icon={KIND_ICON['commit-changes']}
           label="Open Changes"
-          onClick={() => openCommitChanges(commit)}
+          onClick={() => openCommitChanges({ ...commit, sha })}
         />,
         <CopyButton key="copy" text={commit.sha} label="Copy commit hash" />,
       ]}
-      sublevel={expanded && <CommitFiles sha={commit.sha} />}
+      sublevel={expanded && <CommitFiles sha={sha} />}
     >
       <ExpandChevron expanded={expanded} />
       <span class="min-w-0 grow truncate">
@@ -242,7 +246,7 @@ function LoadMore({ list }: { list: LoadedHistory }) {
 }
 
 function Incoming() {
-  const behind = useComputed(() => repoState.value?.branch.upstream?.behind ?? 0).value;
+  const behind = useComputed(() => activeState.value?.branch.upstream?.behind ?? 0).value;
   const list = incomingList.value;
   const error = incomingError.value;
   if (list === null && error === null) return null;

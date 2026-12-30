@@ -1,5 +1,6 @@
 import { batch, computed, type ReadonlySignal, type Signal, signal } from '@preact/signals';
 import { type DiffOutputFormat, outputFormatOf, SIDE_BY_SIDE_MIN_WIDTH } from './layout';
+import { activeWorkspace, owner } from './workspaces';
 
 interface EditorBase {
   readonly path: string;
@@ -37,7 +38,7 @@ export type EditorKey = `${EditorKind}:${string}`;
 export function editorKey(kind: 'diff' | 'file', path: string): EditorKey;
 export function editorKey(kind: 'commit', path: string, sha: string): EditorKey;
 export function editorKey(kind: 'commit-changes', sha: string): EditorKey;
-export function editorKey(kind: 'changes'): EditorKey;
+export function editorKey(kind: 'changes', path?: string): EditorKey;
 export function editorKey(kind: EditorKind, path = '', sha?: string): EditorKey {
   return sha === undefined ? `${kind}:${path}` : `${kind}:${sha}:${path}`;
 }
@@ -48,7 +49,7 @@ export function keyOf(editor: Editor): EditorKey {
     case 'commit-changes':
       return editorKey(editor.kind, editor.sha);
     case 'changes':
-      return editorKey(editor.kind);
+      return editorKey(editor.kind, editor.path);
     default:
       return editorKey(editor.kind, editor.path);
   }
@@ -179,8 +180,13 @@ export function openCommitChangesEditor(
   return open({ kind: 'commit-changes', path: sha, pinned, sha, subject }, activeGroup.value);
 }
 
-export function openChangesEditor(pinned = false): Editor | null {
-  return open({ kind: 'changes', path: '', pinned }, activeGroup.value);
+export function openChangesEditor(pinned = false, path = ''): Editor | null {
+  return open({ kind: 'changes', path, pinned }, activeGroup.value);
+}
+
+export function follow(editor: Editor | null) {
+  const id = editor && owner(editor.path);
+  if (id) activeWorkspace.value = id;
 }
 
 function open(next: Editor, group: EditorGroup): Editor | null {
@@ -202,6 +208,7 @@ function open(next: Editor, group: EditorGroup): Editor | null {
     } else if (pinned) {
       pinEditor(key, group);
     }
+    follow(next);
     group.activeKey.value = key;
     activeGroup.value = group;
   });
@@ -220,6 +227,7 @@ export function focusEditor(key: EditorKey, group = activeGroup.value): Editor |
   const editor = group.editors.value[indexOfKey(group.editors.value, key)];
   if (editor !== undefined) {
     batch(() => {
+      follow(editor);
       group.activeKey.value = key;
       activeGroup.value = group;
     });
@@ -230,6 +238,7 @@ export function focusEditor(key: EditorKey, group = activeGroup.value): Editor |
 export function removeEditor(key: EditorKey, group = activeGroup.value): Editor | null {
   const list = group.editors.value;
   const index = indexOfKey(list, key);
+  const wasActive = activeGroup.value === group && group.activeKey.value === key;
   const removed = list[index];
   if (removed === undefined) return null;
   const next = list.filter((_, i) => i !== index);
@@ -240,6 +249,7 @@ export function removeEditor(key: EditorKey, group = activeGroup.value): Editor 
       group.activeKey.value = neighbour === null ? null : keyOf(neighbour);
     }
     if (next.length === 0) closeGroup(group);
+    if (wasActive) follow(activeEditor.value);
   });
   return removed;
 }
@@ -283,6 +293,7 @@ function land(editor: Editor, to: EditorGroup, index?: number): Editor {
       : replaceAt(list, existingIndex, landed);
   to.activeKey.value = key;
   activeGroup.value = to;
+  follow(landed);
   return landed;
 }
 

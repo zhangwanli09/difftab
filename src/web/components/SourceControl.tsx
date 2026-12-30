@@ -1,6 +1,6 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { ComponentChildren } from 'preact';
-import { useEffect } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { DISCONNECTED, disconnected } from '../state/connection';
 import { ensureHistory } from '../state/history';
 import { invalidateGraphRefs } from '../state/refs';
@@ -15,6 +15,14 @@ import {
   setPanePercent,
 } from '../state/sidebar';
 import { historyVisible, loadError, openChanges, repoState } from '../state/store';
+import {
+  activeState,
+  activeWorkspace,
+  allFiles,
+  stateFor,
+  unavailable,
+  workspaces,
+} from '../state/workspaces';
 import { ChangeList } from './ChangeList';
 import { SidebarPlaceholder } from './EmptyState';
 import { HistoryList } from './HistoryList';
@@ -22,6 +30,7 @@ import { KIND_ICON } from './Icon';
 import { IconButton } from './IconButton';
 import { percentOfGrandparent, Sash } from './Sash';
 import { ExpandChevron } from './tree-row';
+import { Unavailable } from './Unavailable';
 
 const KEY_STEP = 5;
 
@@ -82,7 +91,48 @@ function PaneSash() {
   );
 }
 
+function WorkspaceChanges({ id, name }: { id: string; name: string }) {
+  const [expanded, setExpanded] = useState<boolean>();
+  if (unavailable.value.has(id)) return <Unavailable id={id} />;
+  const state = stateFor(id);
+  const count = new Set(state?.files.map((file) => file.path)).size;
+  const open = expanded ?? count > 0;
+  const branch = state?.branch;
+  return (
+    <section>
+      <div class="flex items-center gap-2 border-t border-panel-border bg-title-bar-background pr-3 text-xs/6">
+        <button
+          type="button"
+          class="flex min-w-0 flex-1 items-center gap-1 pl-1 text-left"
+          aria-expanded={open}
+          title={[name, branch?.detached ? 'Detached HEAD' : branch?.head]
+            .filter(Boolean)
+            .join(' · ')}
+          onClick={() => setExpanded(!open)}
+        >
+          <ExpandChevron expanded={open} />
+          <span class="truncate font-medium">{name}</span>
+          <span class="min-w-0 flex-1 truncate text-description-foreground">
+            {branch?.detached ? 'Detached HEAD' : branch?.head}
+          </span>
+          <span class="shrink-0">{state ? count : '…'}</span>
+        </button>
+        <IconButton icon={KIND_ICON.changes} label="Open Changes" onClick={() => openChanges(id)} />
+      </div>
+      {open && state && <ChangeList files={state.files} />}
+    </section>
+  );
+}
+
 function Changes() {
+  if (workspaces.value.length)
+    return (
+      <>
+        {workspaces.value.map((w) => (
+          <WorkspaceChanges key={w.id} {...w} />
+        ))}
+      </>
+    );
   const state = repoState.value;
   const error = loadError.value;
   if (state !== null) return <ChangeList files={state.files} />;
@@ -101,27 +151,57 @@ export function SourceControl() {
   const both = !changesCollapsed.value && !historyCollapsed.value;
 
   const showHistory = historyVisible.value;
+  const id = activeWorkspace.value;
+  const list = workspaces.value;
+  const count = list.length ? new Set(allFiles.value.map((file) => file.path)).size : 0;
   useEffect(() => {
     if (!showHistory) {
       invalidateGraphRefs();
       return;
     }
-    void ensureHistory(repoState.peek());
-  }, [showHistory]);
+    void ensureHistory(activeState.peek());
+  }, [showHistory, id]);
 
   return (
     <div class="flex h-full flex-col">
       <Pane
-        title="Changes"
+        title={
+          list.length
+            ? `Changes ${count}${unavailable.value.size ? ' · Incomplete' : ''}`
+            : 'Changes'
+        }
         collapsed={changesCollapsed}
         style={both ? paneStyle : undefined}
-        actions={<IconButton icon={KIND_ICON.changes} label="Open Changes" onClick={openChanges} />}
+        actions={
+          <IconButton icon={KIND_ICON.changes} label="Open Changes" onClick={() => openChanges()} />
+        }
       >
         <Changes />
       </Pane>
       <div class="relative shrink-0 border-t border-panel-border">{both && <PaneSash />}</div>
-      <Pane title="History" collapsed={historyCollapsed}>
-        <HistoryList />
+      <Pane
+        title="History"
+        collapsed={historyCollapsed}
+        actions={
+          list.length ? (
+            <select
+              class="max-w-40 truncate bg-side-bar-background text-xs"
+              aria-label="History workspace"
+              value={id}
+              onChange={(e) => {
+                activeWorkspace.value = e.currentTarget.value;
+              }}
+            >
+              {list.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          ) : null
+        }
+      >
+        {unavailable.value.has(id) ? <Unavailable id={id} /> : <HistoryList key={id} />}
       </Pane>
     </div>
   );

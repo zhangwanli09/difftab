@@ -1,20 +1,38 @@
 import { signal } from '@preact/signals';
 import type { FileList } from '../../server/shared/protocol';
 import { getJson, latestWins, toMessage } from './http';
+import { local, scoped, workspaces, workspaceUrl } from './workspaces';
 
 export const quickOpenVisible = signal(false);
 
 export const fileList = signal<readonly string[] | null>(null);
 export const fileListError = signal<string | null>(null);
 
+export const missingLists = signal<string[]>([]);
 const tickets = latestWins();
 
 export async function loadFileList(): Promise<void> {
   const ticket = tickets.claim();
   fileListError.value = null;
   try {
-    const { paths } = await getJson<FileList>('/api/files');
+    const failed: string[] = [];
+    const paths = workspaces.value.length
+      ? (
+          await Promise.all(
+            workspaces.value.map(async ({ id }) => {
+              try {
+                const list = await getJson<FileList>(workspaceUrl('/api/files', id));
+                return list.paths.map((path) => scoped(id, path));
+              } catch {
+                failed.push(id);
+                return [];
+              }
+            }),
+          )
+        ).flat()
+      : (await getJson<FileList>('/api/files')).paths;
     if (!tickets.isCurrent(ticket)) return;
+    missingLists.value = failed;
     fileList.value = paths;
   } catch (cause) {
     if (!tickets.isCurrent(ticket)) return;
@@ -88,18 +106,19 @@ function score(needle: string, path: string, hay: string): PathMatch | null {
 let folded: { source: readonly string[]; hays: string[] } | null = null;
 
 export function matchFiles(paths: readonly string[], query: string): PathMatch[] {
-  if (folded?.source !== paths) folded = { source: paths, hays: paths.map(foldCase) };
+  if (folded?.source !== paths)
+    folded = { source: paths, hays: paths.map((path) => foldCase(local(path))) };
   const { hays } = folded;
   const needle = normalize(query);
   const matches: PathMatch[] = [];
   paths.forEach((path, i) => {
-    const match = score(needle, path, hays[i] as string);
-    if (match !== null) matches.push(match);
+    const match = score(needle, local(path), hays[i] as string);
+    if (match !== null) matches.push({ ...match, path });
   });
   return matches.sort(
     (a, b) =>
       b.score - a.score ||
-      a.path.length - b.path.length ||
+      local(a.path).length - local(b.path).length ||
       (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
   );
 }

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { findLiveInstance } from '../../../src/server/cli/probe.ts';
 import { registryPath, writeRegistry } from '../../../src/server/cli/registry.ts';
+import { startServer } from '../../../src/server/http/server.ts';
 
 const TOKEN_SECRET = 'secret-from-the-registry';
 
@@ -194,4 +195,31 @@ describe('判为陈旧', () => {
     expect(await findLiveInstance(repo, { timeoutMs: 120 })).toBe(null);
     expect(Date.now() - started).toBeLessThan(2000);
   });
+});
+
+test('根目录清单超过 64 KiB 时仍能反序探活，成员变化则拒绝复用', async () => {
+  const base = tempRepo();
+  const roots = Array.from({ length: 400 }, (_, i) => join(base, 'x'.repeat(170) + i));
+  expect(JSON.stringify(roots).length).toBeGreaterThan(65536);
+  const server = await startServer(
+    roots.map((root) => ({ root, gitDir: root, commonDir: root, gitVersion: null })),
+  );
+  const other = [...roots.slice(0, -1), base];
+  try {
+    for (const repoRoots of [roots, other]) {
+      writeRegistry({
+        repoRoot: repoRoots[0] ?? '',
+        repoRoots,
+        port: server.port,
+        token: server.token,
+        pid: process.pid,
+        startedAt: Date.now(),
+      });
+    }
+    expect((await findLiveInstance(roots.toReversed()))?.url).toBe(server.url);
+    expect(await findLiveInstance(other)).toBeNull();
+  } finally {
+    await server.close();
+    for (const set of [roots, other]) rmSync(registryPath(set), { force: true });
+  }
 });

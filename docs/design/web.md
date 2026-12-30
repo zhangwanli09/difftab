@@ -77,7 +77,9 @@
 
 ## 页面标题
 
-**浏览器标签页标题是 `<仓库名> · difftab`。** 仓库名取自 `RepoState.repoName`（工作区根目录名，linked worktree 下正好把同一仓库的多个工作区分开）。
+多工作区的顶栏、标题、Quick Open 和活动工作区规则见[多工作区审阅](workspaces.md)。
+
+**单工作区的浏览器标签页标题是 `<仓库名> · difftab`。** 仓库名取自 `RepoState.repoName`（工作区根目录名，linked worktree 下正好把同一仓库的多个工作区分开）。
 
 - **仓库名排在产品名之前**：标签被压窄时从尾部截断，产品名在前时一排标签长得一模一样。
 - 取不到仓库名时退回纯 `difftab`，不画占位符。

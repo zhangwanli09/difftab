@@ -6,6 +6,7 @@ import { MAX_SEARCH_LINES, type SearchFile, type SearchMatch } from '../../serve
 import { activeEditorPath, editorKey, pinEditor } from '../state/editors';
 import {
   collapsedResults,
+  failedSearches,
   matchCase,
   runSearch,
   searchError,
@@ -20,6 +21,7 @@ import {
   wholeWord,
 } from '../state/search';
 import { openFile } from '../state/store';
+import { local, owner, unavailable, workspaces } from '../state/workspaces';
 import { splitForDisplay } from './ChangeList';
 import { ErrorDetail } from './DiffView';
 import { Toggle } from './Toggle';
@@ -32,6 +34,7 @@ import {
   SELECTED,
   TreeRow,
 } from './tree-row';
+import { Unavailable } from './Unavailable';
 
 const FILE_ROW_CLASS = `${ROW_BASE} items-center`;
 const MATCH_ROW_CLASS = `${ROW_BASE} items-baseline`;
@@ -98,7 +101,9 @@ function Summary() {
     const count = result.files.reduce((sum, file) => sum + file.matches.length, 0);
     text =
       count === 0
-        ? 'No results'
+        ? failedSearches.value.length
+          ? 'Incomplete results'
+          : 'No results'
         : `${plural(count, 'result')} in ${plural(result.files.length, 'file')}`;
   }
   return (
@@ -106,7 +111,9 @@ function Summary() {
       <p aria-live="polite">{text}</p>
       {result?.truncated && (
         <p>
-          Showing the first {MAX_SEARCH_LINES.toLocaleString('en')} results — refine your search
+          {workspaces.value.length
+            ? 'Results truncated — refine your search'
+            : `Showing the first ${MAX_SEARCH_LINES.toLocaleString('en')} results — refine your search`}
         </p>
       )}
     </div>
@@ -135,7 +142,7 @@ function MatchRow({ path, match }: { path: string; match: SearchMatch }) {
       actions={null}
       onClick={() => openFile(path, { line: match.line })}
       onDblClick={() => pinEditor(editorKey('file', path))}
-      title={`${path}:${match.line}`}
+      title={`${local(path)}:${match.line}`}
       class={MATCH_ROW_CLASS}
       style={indent(1)}
     >
@@ -155,7 +162,7 @@ function FileGroup({ file }: { file: SearchFile }) {
     <TreeRow
       actions={<CopyPathButton path={file.path} />}
       onClick={() => toggleResult(file.path)}
-      title={file.path}
+      title={local(file.path)}
       aria-expanded={!collapsed}
       class={rowClass}
       style={indent(0)}
@@ -190,9 +197,29 @@ export function SearchView() {
       <div class="min-h-0 flex-1 overflow-auto">
         {result !== null && (
           <ul aria-label="Search results">
-            {result.files.map((file) => (
-              <FileGroup key={file.path} file={file} />
-            ))}
+            {workspaces.value.length
+              ? workspaces.value.map(({ id, name }) => {
+                  if (failedSearches.value.includes(id) || unavailable.value.has(id))
+                    return (
+                      <li key={id}>
+                        <Unavailable id={id} />
+                      </li>
+                    );
+                  const files = result.files.filter((file) => owner(file.path) === id);
+                  return files.length ? (
+                    <li key={id}>
+                      <h2 class="sticky top-0 z-10 truncate bg-side-bar-section-header-background px-3 text-xs/6 font-medium">
+                        {name}
+                      </h2>
+                      <ul>
+                        {files.map((file) => (
+                          <FileGroup key={file.path} file={file} />
+                        ))}
+                      </ul>
+                    </li>
+                  ) : null;
+                })
+              : result.files.map((file) => <FileGroup key={file.path} file={file} />)}
           </ul>
         )}
       </div>

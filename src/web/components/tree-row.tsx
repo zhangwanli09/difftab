@@ -2,6 +2,7 @@ import { useSignal } from '@preact/signals';
 import { Check, ChevronRight, Copy } from 'lucide-preact';
 import { type ComponentChildren, type JSX, type Ref, toChildArray } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
+import { local } from '../state/workspaces';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 
@@ -129,5 +130,5 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
 }
 
 export function CopyPathButton({ path }: { path: string }) {
-  return <CopyButton text={path} label="Copy path" />;
+  return <CopyButton text={local(path)} label="Copy path" />;
 }

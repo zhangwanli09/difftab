@@ -12,6 +12,7 @@ import {
   fileStates,
   wordWrap,
 } from '../state/store';
+import { local } from '../state/workspaces';
 import { ErrorDetail, Notice, Panel, tooLargeNotice } from './DiffView';
 import { ImageFile } from './ImageView';
 import { MarkdownView } from './MarkdownView';
@@ -125,7 +126,7 @@ function highlightFile(path: string, content: string): string {
     lastHighlight = {
       path,
       content,
-      html: getHljs().highlight(content, { language: languageOf(path) }).value,
+      html: getHljs().highlight(content, { language: languageOf(local(path)) }).value,
     };
   }
   return lastHighlight.html;

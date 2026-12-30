@@ -15,7 +15,7 @@
 | [`security.md`](security.md) | 只读性验证与本地安全 |
 | [`toolchain.md`](toolchain.md) | 工具链与发布 |
 
-## 已确认的待实现决策
+## 跨模块决策
 
 - [按工作区集合复用实例](../adr/0001-workspace-set.md)记录选择固定审阅范围的理由和重复监听的代价。行为与验收见[多工作区审阅](../design/workspaces.md)。
 

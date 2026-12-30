@@ -289,3 +289,15 @@ test('B · 正面对照：设着 GIT_OPTIONAL_LOCKS=0 的默认 git diff 照样�
     '对照组也没改动 .git——e.txt 没能触发 diff 的 index 回写，「产品没改 .git」对 diff 那条路是空话',
   );
 });
+
+test('多工作区逐个运行完整流程，两个 Git 目录均保持不变', async () => {
+  const { empty, unicodePaths } = await fixtures();
+  const roots = [empty, unicodePaths];
+  const snapshot = () => roots.map((root) => snapshotGitDir(join(root, '.git')));
+  const before = snapshot();
+  for (const [i, root] of roots.entries()) {
+    const result = await runFullFlow(root, { roots, workspace: `w${i}` });
+    assert.equal(result.state.status, 200);
+    assert.deepEqual(snapshot(), before);
+  }
+});

@@ -2,6 +2,8 @@
 
 > 左栏里除变更列表之外的四块视图。参见[页面骨架](web.md)与[变更列表、共用树行和行内动作](changes.md)，右侧面板在 [`editors.md`](editors.md) 与 [`views.md`](views.md)。被排除的做法见 [`../decisions/web.md`](../decisions/web.md)，门禁见 [`../gates.md`](../gates.md)。标「有断言」的条目由 `test/unit/web/` 钉住、不进红线。
 
+[多工作区](workspaces.md)下，Files 和 Search 按工作区分组。History 的选择器、列表和分支状态跟随活动工作区，切换时重取列表，已展开的提交按工作区和哈希分别缓存。
+
 ## 文件浏览器
 
 **`Files` 那一档是仓库目录树，按目录懒加载**。展开目录时才取它那一层。空目录显示为目录行，展开后显示 `Empty`。数据与判据见 [git 目录树](files.md#目录树)。

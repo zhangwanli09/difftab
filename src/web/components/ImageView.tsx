@@ -1,11 +1,14 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import type { FilePreview, ImagePreview, ImageSide } from '../../server/shared/protocol';
+import { local, pathQuery, scoped } from '../state/workspaces';
 import { formatSize, Notice } from './DiffView';
 
 export function blobUrl(path: string, which: 'old' | 'new', version: string, sha?: string): string {
-  const query = new URLSearchParams({ path, side: which, v: version });
-  if (sha !== undefined) query.set('commit', sha);
+  const query = pathQuery(path);
+  query.set('side', which);
+  query.set('v', version);
+  if (sha !== undefined) query.set('commit', local(sha));
   return `/api/blob?${query}`;
 }
 
@@ -64,20 +67,34 @@ function ImageRow({ children }: { children: ComponentChildren }) {
   );
 }
 
-export function ImageDiff({ sides, sha }: { sides: ImagePreview; sha?: string | undefined }) {
+export function ImageDiff({
+  sides,
+  sha,
+  id = '',
+}: {
+  id?: string;
+  sides: ImagePreview;
+  sha?: string | undefined;
+}) {
   return (
     <ImageRow>
       {sides.old && (
         <ImageFigure
           key={sides.old.version}
-          side={sides.old}
+          side={{ ...sides.old, path: scoped(id, sides.old.path) }}
           which="old"
           label="Before"
           sha={sha}
         />
       )}
       {sides.new && (
-        <ImageFigure key={sides.new.version} side={sides.new} which="new" label="After" sha={sha} />
+        <ImageFigure
+          key={sides.new.version}
+          side={{ ...sides.new, path: scoped(id, sides.new.path) }}
+          which="new"
+          label="After"
+          sha={sha}
+        />
       )}
     </ImageRow>
   );

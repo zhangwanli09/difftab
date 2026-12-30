@@ -1,6 +1,7 @@
 import { Marked } from 'marked';
 import { getHljs, languageOf } from '../diff/hljs';
 import { openFile } from '../state/store';
+import { local as localPath, owner, scoped } from '../state/workspaces';
 import { blobUrl } from './ImageView';
 
 const ABSOLUTE = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i;
@@ -142,7 +143,7 @@ function cleanLink(element: Element, href: string | null, path: string): void {
     element.setAttribute('rel', 'noopener noreferrer');
     return;
   }
-  const local = resolveRelative(path, href.trim());
+  const local = resolveRelative(localPath(path), href.trim());
   if (local === null) {
     replaceWithSpan(element, 'md-link').title = href;
     return;
@@ -153,14 +154,14 @@ function cleanLink(element: Element, href: string | null, path: string): void {
 }
 
 function cleanImage(element: Element, src: string | null, path: string): void {
-  const local = src === null ? null : resolveRelative(path, src);
+  const local = src === null ? null : resolveRelative(localPath(path), src);
   if (local === null) {
     const alt = element.getAttribute('alt') ?? '';
     if (alt === '') element.remove();
     else replaceWithSpan(element, 'md-image-alt').textContent = alt;
     return;
   }
-  element.setAttribute('src', blobUrl(local, 'new', '0'));
+  element.setAttribute('src', blobUrl(scoped(owner(path), local), 'new', '0'));
 }
 
 function cleanTree(parent: Node, path: string): void {
@@ -235,7 +236,7 @@ export function MarkdownView({ path, content }: { path: string; content: string 
         const file = event.target.closest('a[data-file]')?.getAttribute('data-file');
         if (!file) return;
         event.preventDefault();
-        openFile(file, { pinned: true });
+        openFile(scoped(owner(path), file), { pinned: true });
       }}
       dangerouslySetInnerHTML={{ __html: html }}
     />

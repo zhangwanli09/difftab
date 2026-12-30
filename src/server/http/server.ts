@@ -6,17 +6,18 @@ import { readFileContent } from '../git/file.ts';
 import { listCommits, listIncoming, readCommit } from '../git/history.ts';
 import { readImageBytes } from '../git/image.ts';
 import { listRefs } from '../git/refs.ts';
-import { type RepoInfo, repoNameOf } from '../git/repo.ts';
+import { checkWorkspace, type RepoInfo, repoNameOf, workspaceNames } from '../git/repo.ts';
 import { GitError } from '../git/run.ts';
 import { MAX_QUERY_LENGTH, searchRepo } from '../git/search.ts';
 import { readStatus, readStatusRaw } from '../git/status.ts';
 import { listFiles, readTree } from '../git/tree.ts';
 import { isSvg, WorktreeError } from '../git/worktree.ts';
-import type { ErrorPayload, RepoState, WatchState } from '../shared/protocol.ts';
+import type { ErrorPayload, RepoState, WatchState, WorkspaceList } from '../shared/protocol.ts';
 import { forcedTierWarning, initialMode, resolveTier } from '../watch/tier.ts';
 import { createWatcher, type WatchHandle } from '../watch/watcher.ts';
 import { ASSETS, readAsset } from './assets.ts';
 import { createIdleWatchdog, resolveIdleMs } from './idle.ts';
+import { rootsDigest } from './roots.ts';
 import {
   BIND_HOST,
   composeToken,
@@ -43,10 +44,7 @@ export interface ServerOptions {
   onIdle?: () => void;
 }
 
-export interface InstanceInfo {
-  repoRoot: string;
-  pid: number;
-}
+export type InstanceInfo = { pid: number; repoRoot: string } | { pid: number; rootsDigest: string };
 
 export function sanitizeMessage(message: string, repoRoot: string): string {
   const home = homedir();
@@ -91,15 +89,27 @@ export function patchOptionsOf(params: URLSearchParams): Required<PatchOptions> 
 }
 
 export async function startServer(
-  repo: RepoInfo,
+  input: RepoInfo | RepoInfo[],
   options: ServerOptions = {},
 ): Promise<DifftabServer> {
+  const repos = Array.isArray(input) ? input : [input];
+  const first = repos[0];
+  if (!first) throw new Error('No workspace selected');
+  const multiple = repos.length > 1;
+  const instance: InstanceInfo = multiple
+    ? { pid: process.pid, rootsDigest: rootsDigest(repos.map((repo) => repo.root)) }
+    : { pid: process.pid, repoRoot: first.root };
+  const names = workspaceNames(repos);
+  const workspaces = repos.map((repo, index) => ({
+    id: `w${index}`,
+    name: names[index] ?? repoNameOf(repo),
+  }));
+  const sanitize = (message: string) =>
+    repos.reduce((text, r) => sanitizeMessage(text, r.root), message);
   const sendError = (res: ServerResponse, status: number, code: string, message: string) => {
-    const payload: ErrorPayload = { error: { code, message: sanitizeMessage(message, repo.root) } };
+    const payload: ErrorPayload = { error: { code, message: sanitize(message) } };
     sendJson(res, status, payload);
   };
-
-  const repoName = repoNameOf(repo);
 
   const secret = createSecret();
   let token = '';
@@ -117,28 +127,31 @@ export async function startServer(
     onIdle: () => options.onIdle?.(),
   });
 
-  let watcher: WatchHandle | null = null;
-  const ensureWatcher = () => {
-    if (watcher !== null) return;
-    watcher = createWatcher({
-      gitDir: repo.gitDir,
-      repoRoot: repo.root,
-      tier,
-      onChange: () => events.send('change', {}),
-      pollStatus: () => readStatusRaw(repo.root),
-      onDegrade: (cause) => {
-        process.stderr.write(
-          `difftab: file watching degraded — ${sanitizeMessage(cause.message, repo.root)}\n`,
-        );
-        events.send('change', {});
-      },
+  const watchers = new Map<string, WatchHandle>();
+  const ensureWatcher = () =>
+    repos.forEach((repo, index) => {
+      const id = workspaces[index]?.id;
+      if (!id) return;
+      if (watchers.has(id)) return;
+      const change = () => events.send('change', multiple ? { workspace: id } : {});
+      watchers.set(
+        id,
+        createWatcher({
+          gitDir: repo.gitDir,
+          repoRoot: repo.root,
+          tier,
+          onChange: change,
+          pollStatus: async () => {
+            if (multiple) await checkWorkspace(repo);
+            return readStatusRaw(repo.root);
+          },
+          onDegrade: (cause) => {
+            process.stderr.write(`difftab: file watching degraded — ${sanitize(cause.message)}\n`);
+            change();
+          },
+        }),
+      );
     });
-  };
-
-  const currentWatchState = (): WatchState => ({
-    mode: watcher?.mode ?? initialMode(tier),
-    tier,
-  });
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     if (!isHostAllowed(req.headers.host, port)) {
@@ -186,20 +199,67 @@ export async function startServer(
       return;
     }
 
+    const ids = url.searchParams.getAll('workspace');
+    const id = ids[0] ?? 'w0';
+    const index = workspaces.findIndex((w) => w.id === id);
+    const repo = repos[index];
+    if (
+      !repo ||
+      ids.length > 1 ||
+      ['root', 'repoRoot', 'workspaceRoot'].some((key) => url.searchParams.has(key))
+    ) {
+      sendError(res, 400, 'bad-request', 'Unknown workspace');
+      return;
+    }
+    switch (url.pathname) {
+      case '/api/instance':
+        sendJson(res, 200, instance);
+        return;
+      case '/api/events': {
+        const headers = {
+          ...SECURITY_HEADERS,
+          'Content-Type': 'text/event-stream; charset=utf-8',
+          Connection: 'keep-alive',
+        };
+        if (req.method === 'HEAD') {
+          res.writeHead(200, headers);
+          res.end();
+          return;
+        }
+        res.writeHead(200, headers);
+        res.write(': connected\n\n');
+
+        res.on('close', () => events.remove(res));
+        res.on('error', () => events.remove(res));
+
+        events.add(res);
+        setImmediate(ensureWatcher);
+        return;
+      }
+    }
+    if (multiple) {
+      if (!ids.length) {
+        if (url.pathname === '/api/state')
+          sendJson(res, 200, { workspaces } satisfies WorkspaceList);
+        else sendError(res, 400, 'bad-request', 'workspace is required');
+        return;
+      }
+      try {
+        await checkWorkspace(repo);
+      } catch {
+        sendError(res, 503, 'unavailable', 'Workspace unavailable');
+        return;
+      }
+    }
     switch (url.pathname) {
       case '/api/state': {
         const status = await readStatus(repo);
         sendJson(res, 200, {
-          repoName,
+          repoName: repoNameOf(repo),
           branch: status.branch,
           files: status.files,
-          watch: currentWatchState(),
+          watch: { mode: watchers.get(id)?.mode ?? initialMode(tier), tier } satisfies WatchState,
         } satisfies RepoState);
-        return;
-      }
-
-      case '/api/instance': {
-        sendJson(res, 200, { repoRoot: repo.root, pid: process.pid } satisfies InstanceInfo);
         return;
       }
 
@@ -341,34 +401,17 @@ export async function startServer(
         sendJson(
           res,
           200,
-          await searchRepo(repo.root, {
-            query,
-            matchCase: url.searchParams.get('case') === '1',
-            wholeWord: url.searchParams.get('word') === '1',
-          }),
+          await searchRepo(
+            repo.root,
+            {
+              query,
+              matchCase: url.searchParams.get('case') === '1',
+              wholeWord: url.searchParams.get('word') === '1',
+            },
+            repos.length,
+            index,
+          ),
         );
-        return;
-      }
-
-      case '/api/events': {
-        const headers = {
-          ...SECURITY_HEADERS,
-          'Content-Type': 'text/event-stream; charset=utf-8',
-          Connection: 'keep-alive',
-        };
-        if (req.method === 'HEAD') {
-          res.writeHead(200, headers);
-          res.end();
-          return;
-        }
-        res.writeHead(200, headers);
-        res.write(': connected\n\n');
-
-        res.on('close', () => events.remove(res));
-        res.on('error', () => events.remove(res));
-
-        events.add(res);
-        setImmediate(ensureWatcher);
         return;
       }
 
@@ -416,9 +459,7 @@ export async function startServer(
   });
 
   server.on('error', (cause: Error) => {
-    process.stderr.write(
-      `difftab: local server error — ${sanitizeMessage(cause.message, repo.root)}\n`,
-    );
+    process.stderr.write(`difftab: local server error — ${sanitize(cause.message)}\n`);
   });
 
   const address = server.address();
@@ -437,7 +478,7 @@ export async function startServer(
     close: () =>
       new Promise<void>((resolvePromise) => {
         idle.stop();
-        watcher?.close();
+        for (const watcher of watchers.values()) watcher.close();
         events.close();
         for (const socket of sockets) socket.destroy();
         server.close(() => resolvePromise());

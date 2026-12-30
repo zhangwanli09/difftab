@@ -45,7 +45,17 @@ const trace = once(async () => {
     await runFullFlow(repos[name], { env: { GIT_TRACE: tracePath } });
   }
 
-  return parseTrace(readFileSync(tracePath, 'utf8'));
+  const commands = parseTrace(readFileSync(tracePath, 'utf8'));
+  const roots = [repos.unicodePaths, repos.renames];
+  for (const [i, root] of roots.entries()) {
+    const path = join(workdir, `set-${i}.log`);
+    const result = await runFullFlow(root, { env: { GIT_TRACE: path }, roots, workspace: `w${i}` });
+    assert.equal(result.state.status, 200);
+    const log = parseTrace(readFileSync(path, 'utf8'));
+    assert.ok(log.some((c) => c.subcommand === 'status'));
+    commands.push(...log);
+  }
+  return commands;
 });
 
 test('劫持真的生效——日志里确实记到了东西', async () => {
