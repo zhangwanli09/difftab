@@ -42,7 +42,8 @@
 ## 开发与提交
 
 - 安装、本地启动和开发模式见 [开发环境](CONTRIBUTING.md#setting-up)，日常验证见 [常规检查](CONTRIBUTING.md#gates)，脚本入口见 [package.json](package.json)。
-- **用户要求提交时先建分支。** 将本会话自上次提交以来的改动合成一个提交，类型取影响最大的一项（`feat` 优先于 `fix`，再到其余类型），任一项破坏性即加 `!`，正文逐项写改了什么、为什么改。提交与推送按用户要求执行，提交与 PR 标题见 [贡献者约定](CONTRIBUTING.md#commits-and-pull-requests)。
+- **一个任务一个分支。** 独立任务首次提交前从最新 `main` 建分支，后续改动和评审修复沿用该分支。
+- **按用户要求提交和推送。** 将本次改动合成一个提交，提交与 PR 标题遵循[贡献者约定](CONTRIBUTING.md#commits-and-pull-requests)。
 - **PR 合并后**，工作区干净时自动切回 `main`，快进同步远端，清理失效的远端跟踪引用，仅删除确认已合入 `main` 的本地开发分支（含 Squash）。
 
 ## 对外文档
