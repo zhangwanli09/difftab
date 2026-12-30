@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/zhangwanli09/difftab/compare/v0.17.0...v0.18.0) (2026-12-30)
+
+
+### Features
+
+* **workspaces:** review multiple Git workspaces in one tab ([#191](https://github.com/zhangwanli09/difftab/issues/191)) ([960a2c6](https://github.com/zhangwanli09/difftab/commit/960a2c6a76b537554826110e97e2fba94862745d))
+
 ## [0.17.0](https://github.com/zhangwanli09/difftab/compare/v0.16.1...v0.17.0) (2026-12-29)
 
 
