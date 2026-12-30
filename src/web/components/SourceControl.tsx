@@ -184,20 +184,25 @@ export function SourceControl() {
         collapsed={historyCollapsed}
         actions={
           list.length ? (
-            <select
-              class="max-w-40 truncate bg-side-bar-background text-xs"
-              aria-label="History workspace"
-              value={id}
-              onChange={(e) => {
-                activeWorkspace.value = e.currentTarget.value;
-              }}
-            >
-              {list.map((w) => (
-                <option key={w.id} value={w.id}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
+            <span class="relative flex min-w-0 items-center">
+              <select
+                class="min-w-0 max-w-40 appearance-none truncate bg-side-bar-background pr-4 text-right text-xs [text-align-last:right]"
+                aria-label="History workspace"
+                value={id}
+                onChange={(e) => {
+                  activeWorkspace.value = e.currentTarget.value;
+                }}
+              >
+                {list.map((w) => (
+                  <option key={w.id} value={w.id} class="text-left [text-align-last:auto]">
+                    {w.name}
+                  </option>
+                ))}
+              </select>
+              <span class="pointer-events-none absolute right-0 text-description-foreground">
+                <ExpandChevron expanded />
+              </span>
+            </span>
           ) : null
         }
       >
