@@ -28,8 +28,8 @@
   </picture>
 </p>
 
-difftab shows your Git working tree in a read-only local browser tab and refreshes as files change.
-It works with any agent that writes to the working tree, with no integration required.
+difftab shows changes across one or more Git working trees in a single local browser tab.
+The view is read-only and refreshes as files change. No agent integration is required.
 
 ## Installation
 
@@ -44,11 +44,12 @@ To try it once, run `npx difftab` inside your repository. The first download may
 ## Usage
 
 ```bash
-cd /path/to/your/repo
 difftab
+difftab frontend backend
 ```
 
-Your default browser opens the repository. Pass one or more directories to choose what to review. For example, `difftab frontend backend` opens both workspaces in one tab with shared search and split editors. Running the command with the same set of workspaces in any order reuses the instance.
+Run `difftab` in a repository or pass one or more directories. Your default browser opens a tab where you can search across workspaces and view files side by side.
+The same set of workspaces reuses the instance in any order.
 After the last tab closes, the process exits after 45 idle seconds by default.
 
 | Option | What it does |

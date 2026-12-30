@@ -58,7 +58,7 @@
 
 - **每次打开取一次文件列表，不随 SSE 重取**；取到过就先用旧的、回来再换（`latestWins`），与分支列表同一套。
 - **模糊匹配是子序列匹配，不分大小写**（`matchPath`）：查询的每个字符按序出现在路径里即命中。打分偏好 basename 里的命中、连续命中与段首命中，同分时短路径在前；命中下标交给行去加粗。一次最多画 200 条，规则同分支列表。
-- **空输入列当前的变更文件**（`repoState.files`；工作区里已不存在的不列——它唯一能打开的是一条错误，判据同 `Open file` 的 `isAbsentFromWorktree`）。VS Code 在这里列「最近打开」，本工具最常要跳的是 agent 刚改过的那批。
+- **空输入列出各工作区仍存在的变更文件**。[Quick Open](../../src/web/components/QuickOpen.tsx) 与 `Open file` 共用 `isAbsentFromWorktree`，排除无法打开全文的条目。
 - **一行 = 文件名 + 目录**，两段同住一个 `truncate` span（理由同变更列表），`title` 是完整路径。
 - **选中走 `openFile` 的固定档**（照 VS Code `workbench.editor.enablePreviewFromQuickOpen` 的默认 `false`），不切侧栏档位。关闭后焦点交还给打开前那个元素。
 - **全局快捷键挂在 `document` 的 `keydown` 上，只有三条**：`⌘P` / `Ctrl+P` 开 Quick Open（`preventDefault` 拦下浏览器打印），`⌘⇧F` / `Ctrl+Shift+F` 切到 `Search` 档并聚焦、全选输入框，`⌘\` / `Ctrl+\` 把活动 tab 分到另一组（`Split Editor`，见 [`editors.md`](editors.md) 的「分屏」）。**按 `event.key` 认键，不按 `event.code`**：空态与 tooltip 写的是字符，按物理键位认时非美式布局上写的与按的不是同一个键；代价是 `\` 要 `AltGr` / `Option` 才打得出的布局上按不到（带 `Alt` 的一律不认），那里仍有拖动。Mac 判 `metaKey`、其余判 `ctrlKey`——两个都认时会吃掉 macOS 输入框里 `Ctrl+P`（光标上移一行）这条系统级 Emacs 键位。按钮的 `title` 按平台写 `⌘P` 或 `Ctrl+P`。
