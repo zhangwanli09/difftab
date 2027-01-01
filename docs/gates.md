@@ -7,7 +7,7 @@
 PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集。main 上一提交的发布工作流没有成功记录时，执行完整检查。
 
 - 维护文档（`docs/**/*.md` 和列明的根目录及 PR 说明）只判定范围并汇总。
-- 根目录两份 README 和 LICENSE 运行构建与打包检查。
+- 根目录 README 和 LICENSE 运行构建与打包检查。
 - `site/`、`assets/` 和 `vercel.json` 运行 Biome、类型检查、Logo 和截图单测。官网部署由 Vercel 独立验证。
 - 其他路径执行下表的产品检查。PR 的冒烟矩阵为 Linux 双版本和 Windows 22.0.x，main、发布和手动检查覆盖三平台双版本。发布和手动检查始终跑全套。
 
@@ -52,7 +52,7 @@ PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集
 ## 发布产物约定
 
 - [清单](../package.json)指定 npm 官方 registry，`prepublishOnly` 重新构建。前端依赖随构建打包，后端只用 Node 标准库。
-- [check-pack](../scripts/check-pack.mjs)读取实际打包清单，只允许 `bin/`、`dist/`、README 及译文、LICENSE 和 `package.json`。两份 README 和 LICENSE 必须逐个存在。根目录 README 可能被自动收录，不能只检查 `files`。`assets/` 供文档和官网使用。
+- [check-pack](../scripts/check-pack.mjs)读取实际打包清单，只允许 `bin/`、`dist/`、`README.md`、LICENSE 和 `package.json`。README 和 LICENSE 必须逐个存在。根目录 README 可能被自动收录，不能只检查 `files`。`assets/` 供文档和官网使用。
 - `dependencies`、`optionalDependencies`、`peerDependencies` 均为空或省略。
 
 ## 桌面验收
@@ -63,7 +63,7 @@ PR 和普通 main 推送按[路径规则](../scripts/ci-plan.mjs)取检查并集
 |---|---|
 | macOS、Windows 已验 | 2026-08-22 三种安装方式均通过。Windows 同时覆盖 npm 生成的命令入口 |
 | Linux 桌面待验 | 阻塞 1.0.0，日常发版可继续。验证 `xdg-open` 真正打开浏览器，实测[命令行 token 可见时长](design/server.md#本地安全)。无桌面时脚本过早退出，会低估时长 |
-| npm 暗色截图待验 | 发布后在 npmjs.com 切暗色。若相对 `srcset` 也能改写，同步调整两份 README 和[截图说明](design/site.md#更新截图) |
+| npm 暗色截图待验 | 发布后在 npmjs.com 切暗色。若相对 `srcset` 也能改写，同步调整 README 和[截图说明](design/site.md#更新截图) |
 | 已知限制 | [主题、布局尺寸、自动换行与隐藏空白差异](design/web.md#主题开关)只保证同一实例刷新后保留 |
 
 ## 人工性能检查

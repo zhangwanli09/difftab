@@ -4,7 +4,7 @@
 
 ## 目标用户与分发
 
-通过 npm 分发，支持 macOS、Windows 和 Linux。[安装与试用](../README.zh-CN.md#安装)涵盖 npm，pnpm 用户也可用 `pnpm add -g difftab` 或 `pnpm dlx difftab`。运行下限见 [Node 配置](../package.json)和 [Git 前置检查](design/git.md#仓库定位与前置检查)，验证范围见 [CI](../.github/workflows/ci.yml)。
+通过 npm 分发，支持 macOS、Windows 和 Linux。[安装与试用](../README.md#installation)涵盖 npm，pnpm 用户也可用 `pnpm add -g difftab` 或 `pnpm dlx difftab`。运行下限见 [Node 配置](../package.json)和 [Git 前置检查](design/git.md#仓库定位与前置检查)，验证范围见 [CI](../.github/workflows/ci.yml)。
 
 发布包[零运行时依赖](gates.md#发布产物约定)。[官网](design/site.md)提供英文介绍与安装引导，页面资源均由同源提供。
 

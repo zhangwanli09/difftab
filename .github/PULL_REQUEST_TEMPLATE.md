@@ -14,4 +14,4 @@
 - [ ] Updated requirements and design before changing behavior
 - [ ] Verified new unit tests match their Vitest project
 - [ ] Confirmed new gates or assertions fail on the regression
-- [ ] Synced both READMEs and the website for user-facing changes
+- [ ] Synced the README and the website for user-facing changes

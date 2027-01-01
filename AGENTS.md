@@ -48,6 +48,6 @@
 
 ## 对外文档
 
-- 产品边界变更核对两份 README、[贡献者说明](CONTRIBUTING.md#the-read-only-promise-is-not-negotiable)、`.github/` 与官网。
-- README 只收产品差异点，两种语言同步。特性、Non-goals、CLI 选项或安全口径变更同步 [官网文案](site/index.html)。
+- 产品边界变更核对 README、[贡献者说明](CONTRIBUTING.md#the-read-only-promise-is-not-negotiable)、`.github/` 与官网。
+- README 只收产品差异点。特性、Non-goals、CLI 选项或安全口径变更同步 [官网文案](site/index.html)。
 - 更新 Logo 按 [品牌标识](docs/design/site.md#品牌标识) 生成资产。界面明显变样时按[截图流程](docs/design/site.md#更新截图)重拍明暗两张截图。

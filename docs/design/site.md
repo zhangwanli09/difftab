@@ -39,4 +39,4 @@
 pngquant --quality=80-95 --speed 1 --strip --force --ext .png assets/screenshot-*.png
 ```
 
-两份 README 的暗色 `srcset` 指向 main 的 raw 地址，PR 预览会读到主分支的图。npm 对相对路径的改写只验证过 `img src`，见[待验项](../gates.md#桌面验收)。
+README 的暗色 `srcset` 指向 main 的 raw 地址，PR 预览会读到主分支的图。npm 对相对路径的改写只验证过 `img src`，见[待验项](../gates.md#桌面验收)。

@@ -17,8 +17,7 @@
   <a href="#installation">Install</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#features">Features</a> ·
-  <a href="#faq">FAQ</a> ·
-  <a href="README.zh-CN.md">中文文档</a>
+  <a href="#faq">FAQ</a>
 </p>
 
 <p align="center">
