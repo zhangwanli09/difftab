@@ -11,7 +11,7 @@ const MUST_BE_EMPTY = ['dependencies', 'optionalDependencies', 'peerDependencies
 const ALLOWED = [
   { label: 'bin/', test: (p) => p.startsWith('bin/') },
   { label: 'dist/', test: (p) => p.startsWith('dist/') },
-  ...['README.md', 'README.zh-CN.md', 'LICENSE'].map((label) => ({
+  ...['README.md', 'LICENSE'].map((label) => ({
     label,
     test: (path) => path === label,
   })),

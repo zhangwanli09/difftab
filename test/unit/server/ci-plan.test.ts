@@ -19,7 +19,7 @@ it('只豁免明确的维护文档，混合改动合并检查', () => {
     pack: false,
     site: false,
   });
-  for (const path of ['README.md', 'README.zh-CN.md', 'LICENSE']) {
+  for (const path of ['README.md', 'LICENSE']) {
     expect(plan('push', [path], () => true)).toMatchObject({
       pack: true,
       site: false,

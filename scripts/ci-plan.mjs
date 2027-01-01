@@ -17,7 +17,7 @@ export function plan(mode, paths, basePassed) {
   let pack = false;
   for (const path of paths) {
     if (docs.has(path) || (path.startsWith('docs/') && path.endsWith('.md'))) continue;
-    if (['README.md', 'README.zh-CN.md', 'LICENSE'].includes(path)) pack = true;
+    if (['README.md', 'LICENSE'].includes(path)) pack = true;
     else if (path.startsWith('site/') || path.startsWith('assets/') || path === 'vercel.json')
       site = true;
     else product = true;
